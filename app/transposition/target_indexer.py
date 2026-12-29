@@ -8,9 +8,10 @@ Implements Layers 1 & 2 of Target Intelligence:
 Extracts ground-truth facts with ZERO framework guesses.
 """
 import ast
+import logging
 import tomllib
-from pathlib import Path
 from dataclasses import dataclass
+from pathlib import Path
 
 from app.schemas.slice import CodeSymbol, FunctionCall, ImportStatement
 from app.schemas.transposition import (
@@ -23,6 +24,7 @@ from app.slicing.call_graph import CallGraphTracer
 from app.slicing.symbol_table import SymbolTable
 
 IGNORED_DIRS = {".git", ".venv", "venv", "__pycache__", "node_modules", "build", "dist", ".pytest_cache", "test_fixtures"}
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -93,9 +95,9 @@ class TargetRepositoryIndexer:
                 # Extract AST facts (inheritance & decorators) directly from the tree
                 self._extract_ast_facts(code, rel_path, inheritance_map, decorators_by_symbol)
 
-            except Exception as e:
-                # Never silently swallow errors; record file and exception details
-                parse_errors[rel_path] = f"{type(e).__name__}: {str(e)}"
+            except (OSError, UnicodeDecodeError, SyntaxError) as e:
+                # Record file-reading and Python parsing failures for the evidence manifest
+                parse_errors[rel_path] = f"{type(e).__name__}: {e!s}"
 
         # 2. Build Call Graph & Symbol Table
         all_calls, forward_graph = self.tracer.build_call_graph(all_symbols, imports_by_file)
@@ -169,6 +171,7 @@ class TargetRepositoryIndexer:
         # Check current root; if not found, check parent directory (e.g. if root is src/ or app/)
         manifest_dirs = [root]
         if not any((root / m).exists() for m in ["pyproject.toml", "requirements.txt", "setup.py"]):
+            
             if (root.parent / ".git").exists() or any((root.parent / m).exists() for m in ["pyproject.toml", "requirements.txt", "setup.py"]):
                 manifest_dirs.append(root.parent)
 
@@ -196,7 +199,7 @@ class TargetRepositoryIndexer:
             files_indexed_count=py_files_scanned - len(parse_errors),
             parse_error_count=len(parse_errors),
             parse_errors=parse_errors,
-            declared_dependencies=sorted(list(set(declared_dependencies))),
+            declared_dependencies=sorted(set(declared_dependencies)),
             inheritance_map=inheritance_map,
             decorators_by_symbol=decorators_by_symbol,
             imports_by_file=flattened_imports,
@@ -238,8 +241,8 @@ class TargetRepositoryIndexer:
 
                 if deps:
                     return deps
-            except Exception:
-                pass
+            except tomllib.TOMLDecodeError as exc:
+                logger.warning("Could not parse TOML dependencies from %s: %s", m_path, exc)
 
         # Fallback / requirements.txt / setup.py line parsing
         for line in text.splitlines():
@@ -263,30 +266,57 @@ class TargetRepositoryIndexer:
         layer_dirs: dict[TargetLayer, str] = {}
         dir_counts: dict[TargetLayer, dict[str, int]] = {layer: {} for layer in TargetLayer}
 
+        def _get_bases(symbol: CodeSymbol) -> list[str]:
+            if symbol.symbol_id in inheritance:
+                return inheritance[symbol.symbol_id]
+            key = f"{symbol.file_path}:{symbol.name}"
+            if key in inheritance:
+                return inheritance[key]
+            return inheritance.get(symbol.name, [])
+
+        def _is_test_symbol(symbol: CodeSymbol) -> bool:
+            rel_path = Path(symbol.file_path)
+            return (
+                any(part.lower() in ("test", "tests") for part in rel_path.parts[:-1])
+                or rel_path.name.lower().startswith("test_")
+                or symbol.name.lower().startswith("test_")
+            )
+
         # 1. Discover Domain Entities via AST Inheritance & Mapped Type Annotations
         entity_symbols: list[CodeSymbol] = []
         for symbol in index.all_symbols:
             if symbol.kind.value != "class" or symbol.name in ("Base", "Model", "DeclarativeBase"):
                 continue
+            if _is_test_symbol(symbol):
+                continue
 
-            base_classes = inheritance.get(symbol.name, [])
-            is_entity_base = any(b in ("Base", "DeclarativeBase", "Model", "db.Model", "SQLModel") for b in base_classes)
-            has_mapped = "mapped[" in symbol.source_code.lower() or "column(" in symbol.source_code.lower()
+            base_classes = _get_bases(symbol)
+            is_entity_base = any(
+                b in ("Base", "DeclarativeBase", "Model", "db.Model", "SQLModel")
+                or b.endswith((".Base", ".DeclarativeBase", ".Model", ".SQLModel"))
+                for b in base_classes
+            )
 
-            if is_entity_base or has_mapped:
+            if is_entity_base:
                 entity_symbols.append(symbol)
                 file_dir = str(Path(symbol.file_path).parent)
                 dir_counts[TargetLayer.ENTITY][file_dir] = dir_counts[TargetLayer.ENTITY].get(file_dir, 0) + 1
 
-        # Fallback if no ORM inheritance detected: inspect class names matching domain roles
+        # Fallback if no ORM inheritance detected: check mapped/column annotations or domain/entity/models paths
         if not entity_symbols:
             for symbol in index.all_symbols:
-                if symbol.kind.value == "class" and symbol.name not in ("Base", "Model"):
-                    lower_path = symbol.file_path.lower()
-                    if ("entit" in lower_path or "domain" in lower_path or "models" in lower_path) and "/test" not in lower_path:
-                        entity_symbols.append(symbol)
-                        file_dir = str(Path(symbol.file_path).parent)
-                        dir_counts[TargetLayer.ENTITY][file_dir] = dir_counts[TargetLayer.ENTITY].get(file_dir, 0) + 1
+                if symbol.kind.value != "class" or symbol.name in ("Base", "Model", "DeclarativeBase"):
+                    continue
+                if _is_test_symbol(symbol):
+                    continue
+                lower_path = symbol.file_path.lower()
+                lower_source = symbol.source_code.lower()
+                has_mapped = "mapped[" in lower_source or "column(" in lower_source
+                is_entity_path = "entit" in lower_path or "domain" in lower_path or "models" in lower_path
+                if has_mapped or is_entity_path:
+                    entity_symbols.append(symbol)
+                    file_dir = str(Path(symbol.file_path).parent)
+                    dir_counts[TargetLayer.ENTITY][file_dir] = dir_counts[TargetLayer.ENTITY].get(file_dir, 0) + 1
 
         entity_names = [e.name for e in entity_symbols]
 
@@ -301,8 +331,8 @@ class TargetRepositoryIndexer:
             file_dir = str(Path(symbol.file_path).parent)
             lower_path = symbol.file_path.lower()
             lower_name = symbol.name.lower()
-            base_classes = inheritance.get(symbol.name, [])
-            is_test_file = lower_path.startswith("test") or "/test" in lower_path or lower_name.startswith("test_")
+            base_classes = _get_bases(symbol)
+            is_test_file = _is_test_symbol(symbol)
 
             # Tests
             if is_test_file:
@@ -313,6 +343,7 @@ class TargetRepositoryIndexer:
             is_schema = any("basemodel" in b.lower() or "struct" in b.lower() or "schema" in b.lower() for b in base_classes)
             if is_schema or ("schema" in lower_path and not is_test_file):
                 dir_counts[TargetLayer.SCHEMA][file_dir] = dir_counts[TargetLayer.SCHEMA].get(file_dir, 0) + 1
+                continue
 
             # Repositories: Classes (excluding domain entities themselves) that operate on persistence
             if symbol.name not in entity_names:
@@ -324,8 +355,6 @@ class TargetRepositoryIndexer:
                     repo_symbols.append(symbol)
                     target_layer = TargetLayer.REPOSITORY_PROTOCOL if is_protocol else TargetLayer.REPOSITORY_IMPL
                     dir_counts[target_layer][file_dir] = dir_counts[target_layer].get(file_dir, 0) + 1
-                    dir_counts[TargetLayer.REPOSITORY_IMPL][file_dir] = dir_counts[TargetLayer.REPOSITORY_IMPL].get(file_dir, 0) + 1
-                    dir_counts[TargetLayer.REPOSITORY_PROTOCOL][file_dir] = dir_counts[TargetLayer.REPOSITORY_PROTOCOL].get(file_dir, 0) + 1
 
             # Services: Coordinates domain workflows
             has_service_name = any(k in lower_name for k in ("service", "usecase", "use_case", "manager", "handler", "interactor"))
@@ -338,6 +367,12 @@ class TargetRepositoryIndexer:
             counts = dir_counts[layer]
             if counts:
                 layer_dirs[layer] = max(counts.items(), key=lambda kv: kv[1])[0]
+
+        if (
+            TargetLayer.REPOSITORY_PROTOCOL not in layer_dirs
+            and TargetLayer.REPOSITORY_IMPL in layer_dirs
+        ):
+            layer_dirs[TargetLayer.REPOSITORY_PROTOCOL] = layer_dirs[TargetLayer.REPOSITORY_IMPL]
 
         # 3. Dynamic Mathematical Affix Derivation (Zero Hardcoded Prefixes or Suffixes)
         repo_pattern_counts: dict[str, int] = {}

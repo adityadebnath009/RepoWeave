@@ -9,7 +9,6 @@ import tempfile
 from pathlib import Path
 
 from app.transposition.target_indexer import (
-   
     TargetRepositoryIndexer,
 )
 
@@ -297,7 +296,7 @@ def test_26_index_coverage_rate_formula():
         shutil.rmtree(repo)
 
 def test_27_multiple_syntax_errors_recorded_uniquely():
-    repo = _create_temp_repo({"errA.py": "1 = x", "errB.py": "def (:"})
+    repo = _create_temp_repo({"errA.py": "1 = x", "errB.py": "def broken(:"})
     try:
         indexer = TargetRepositoryIndexer()
         _, manifest = indexer.index_repository(repo)
@@ -1006,11 +1005,10 @@ def test_95_symbol_table_class_methods_lookup():
     try:
         indexer = TargetRepositoryIndexer()
         idx, _ = indexer.index_repository(repo)
-        save_m = idx.symbol_table.find_in_class("User", "save")
-        del_m = idx.symbol_table.find_in_class("User", "delete")
-        assert save_m is not None and del_m is not None
-        assert save_m.name == "save"
-        assert del_m.name == "delete"
+        save_sym = idx.symbol_table.find_in_class("User", "save")
+        delete_sym = idx.symbol_table.find_in_class("User", "delete")
+        assert save_sym is not None and delete_sym is not None
+        assert {save_sym.name, delete_sym.name} == {"save", "delete"}
     finally:
         shutil.rmtree(repo)
 

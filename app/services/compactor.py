@@ -1,10 +1,12 @@
 import json
 import re
-from typing import Any
+from typing import Any, cast
+
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_ollama import ChatOllama
 
 from app.config import settings
+from app.inference.base import InferenceClient
 from app.schemas.summary import CompactionSummary
 from app.services.token_counter import TokenCounter
 
@@ -27,6 +29,7 @@ class Compactor:
     ) -> None:
         base_url = settings.ai_base_url.rstrip("/").removesuffix("/v1")
 
+        self.llm: Any
         if llm is None:
             self.llm = ChatOllama(
                 base_url=base_url,
@@ -104,7 +107,7 @@ class Compactor:
             f"{json.dumps(CompactionSummary.model_json_schema())}\n"
             "Return ONLY the valid JSON object, with no conversational filler."
         )
-        raw_output = self.llm.generate(
+        raw_output = cast(InferenceClient, self.llm).generate(
             messages=[{"role": "user", "content": user_content}],
             system_prompt=schema_prompt,
         )

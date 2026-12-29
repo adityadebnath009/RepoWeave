@@ -25,10 +25,10 @@ class MockCompactor:
     def compact_history(self, history: list[dict[str, Any]], existing_summary: str | None = None):
         from app.schemas.summary import CompactionSummary
         return CompactionSummary(
-            executive_summary="Developer established Java background and Neon stack.",
+            primary_goal="Developer established Java background and Neon stack.",
             key_decisions=["Use Clean Architecture", "Use Neon PostgreSQL"],
-            unresolved_tasks=["Implement Phase 5"],
-            context_notes=["Strict token budgeting"],
+            constraints=["Strict token budgeting"],
+            pending_tasks=["Implement Phase 5"],
         )
 
 

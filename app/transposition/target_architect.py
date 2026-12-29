@@ -4,8 +4,10 @@ app/transposition/target_architect.py - Phase 7A Layer 3: LLM Target Architect.
 Interprets the factual TargetEvidenceManifest using structured LLM output
 to produce a TargetRepositoryProfile.
 """
-from typing import Any
 import json
+from pathlib import PurePosixPath
+from typing import Any
+
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_ollama import ChatOllama
 
@@ -35,6 +37,13 @@ MANDATORY RULES:
 """
 
 
+def _is_test_path(path_or_symbol: str) -> bool:
+    """Returns True if a relative file path or symbol ID resides inside a test/tests directory."""
+    file_path = path_or_symbol.split(":", 1)[0].replace("\\", "/")
+    parts = PurePosixPath(file_path).parts[:-1]
+    return any(part in {"test", "tests"} for part in parts)
+
+
 class TargetArchitect:
     """
     Synthesizes structural facts into an architectural profile using structured LLM output.
@@ -53,23 +62,26 @@ class TargetArchitect:
         """
         Interprets the factual evidence manifest and returns a structured TargetRepositoryProfile.
         """
-        # Separate non-test production inheritance and decorators for high signal
+        # Separate non-test production inheritance, decorators, and imports for high signal
         prod_inheritance = {
-            k: v for k, v in manifest.inheritance_map.items() if not k.startswith("test/")
+            k: v for k, v in manifest.inheritance_map.items() if not _is_test_path(k)
         }
         prod_decorators = {
-            k: v for k, v in manifest.decorators_by_symbol.items() if not k.startswith("test/")
+            k: v for k, v in manifest.decorators_by_symbol.items() if not _is_test_path(k)
+        }
+        prod_imports = {
+            f: v for f, v in manifest.imports_by_file.items() if not _is_test_path(f)
         }
 
         # Group production classes by top-level layer (e.g. entities, services, repositories)
         prod_classes_by_layer: dict[str, list[str]] = {}
-        for sym_id in prod_inheritance.keys():
+        for sym_id in prod_inheritance:
             if ":" in sym_id:
                 f_path, cls_name = sym_id.split(":", 1)
                 layer = f_path.split("/")[0] if "/" in f_path else "root"
                 prod_classes_by_layer.setdefault(layer, []).append(f"{f_path}:{cls_name}")
 
-        non_test_files = [f for f in manifest.imports_by_file.keys() if not f.startswith("test/")]
+        non_test_files = list(prod_imports)
 
         key_framework_deps = [
             d for d in manifest.declared_dependencies
@@ -84,9 +96,9 @@ class TargetArchitect:
             "call_resolution_rate": f"{manifest.call_resolution_rate * 100:.1f}%",
             "production_layers": list(prod_classes_by_layer.keys()),
             "production_classes_by_layer": {k: v[:8] for k, v in prod_classes_by_layer.items()},
-            "sample_inheritance": dict(list(manifest.inheritance_map.items())[:30]),
-            "sample_decorators": dict(list(manifest.decorators_by_symbol.items())[:30]),
-            "sample_imports": {k: v[:5] for k, v in list(manifest.imports_by_file.items())[:25]},
+            "sample_inheritance": dict(list(prod_inheritance.items())[:30]),
+            "sample_decorators": dict(list(prod_decorators.items())[:30]),
+            "sample_imports": {k: v[:5] for k, v in list(prod_imports.items())[:25]},
             "sample_production_files": sorted(non_test_files)[:30],
         }
 

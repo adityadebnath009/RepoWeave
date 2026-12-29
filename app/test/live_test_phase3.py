@@ -1,6 +1,6 @@
 import sys
 from app.config import settings
-from app.inference.ollama_client import OllamaClient
+from app.inference.llm_client import LLMClient
 from app.repositories.in_memory import InMemoryConversationRepository
 from app.schemas.chat import ChatRequest
 from app.services.compactor import Compactor
@@ -11,7 +11,7 @@ def run_live_test():
     print(f"Connecting to Ollama at {settings.ai_base_url} with model {settings.model_name}...")
 
     repo = InMemoryConversationRepository()
-    client = OllamaClient()
+    client = LLMClient()
     compactor = Compactor()
 
     service = ConversationService(

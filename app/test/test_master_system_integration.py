@@ -10,7 +10,7 @@ from app.services.context_manager import ContextManager
 from app.services.compactor import Compactor
 from app.services.memory_extractor import MemoryExtractor
 from app.services.memory_service import MemoryService
-from app.inference.ollama_client import OllamaClient
+from app.inference.llm_client import LLMClient
 from app.schemas.chat import ChatRequest
 
 def test_real_llm_master_integration():
@@ -28,7 +28,7 @@ def test_real_llm_master_integration():
     proj_repo = PostgresProjectRepository()
     
     # REAL LLM Client
-    inference_client = OllamaClient() 
+    inference_client = LLMClient()
     
     # Services
     mem_service = MemoryService(mem_repo)

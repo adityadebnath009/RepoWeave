@@ -1,4 +1,8 @@
-from app.inference.ollama_client import OllamaClient
+from app.inference.factory import build_chat_model
+from app.inference.llm_client import LLMClient, LLMError
 
 __all__ = [
-    "OllamaClient"]
+    "LLMClient",
+    "LLMError",
+    "build_chat_model",
+]

@@ -1,25 +1,38 @@
 import os
 import re
-from dataclasses import dataclass
 
 from dotenv import load_dotenv
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings
 
 load_dotenv()
 
 
-@dataclass(frozen=True)
-class Settings:
+def _secret_env(name: str, default: str | None = None) -> SecretStr | None:
+    """Reads an optional secret environment variable into a SecretStr (None when empty)."""
+    raw = os.getenv(name)
+    value = raw if raw is not None else default
+    return SecretStr(value) if value else None
+
+
+class Settings(BaseSettings):
     ai_base_url: str = os.getenv("OLLAMA_BASE_URL","http://127.0.0.1:11434/v1")
-    ai_api_key:str = os.getenv("OLLAMA_API_KEY","DUMMY_KEY")
+    ai_api_key: SecretStr = SecretStr(os.getenv("OLLAMA_API_KEY", "DUMMY_KEY"))
     model_name:str = os.getenv("MODEL","qwen2.5:7b")
     system_prompt:str = os.getenv("SYSTEM_PROMPT","You are a helpful assistant.")
+
+    llm_provider: str = os.getenv("LLM_PROVIDER", "ollama")
+    llm_timeout_seconds: float = float(os.getenv("LLM_TIMEOUT_SECONDS","60"))
+    openai_api_key: SecretStr | None = None
+    gemini_api_key: SecretStr | None = None
+    groq_api_key: SecretStr | None = None
+
 
     effective_context_limit: int = int(os.getenv("EFFECTIVE_CONTEXT_LIMIT", "8192"))
     reserved_output_tokens: int = int(os.getenv("RESERVED_OUTPUT_TOKENS", "1500"))
     safety_margin: int = int(os.getenv("SAFETY_MARGIN", "200"))
 
-    raw_database_url: str = os.getenv("DATABASE_URL", 
-                                      'postgresql://neondb_owner:npg_jstyHKrY8G7o@ep-wild-lake-b49mc3uq-pooler.c-6.us-east-2.aws.neon.tech/neondb?sslmode=require&channel_binding=require')
+    raw_database_url: SecretStr = SecretStr(os.getenv("DATABASE_URL", "DUMMY_URL"))
 
     reserved_user_profile_tokens: int = int(os.getenv("RESERVED_USER_PROFILE_TOKENS", "150"))
     reserved_project_memory_tokens: int = int(os.getenv("RESERVED_PROJECT_MEMORY_TOKENS", "350"))
@@ -36,7 +49,7 @@ class Settings:
         return self.effective_context_limit - self.reserved_output_tokens - self.safety_margin
 
     @property
-    def database_url(self):
-         return re.sub(r"^postgresql:", "postgresql+psycopg:", self.raw_database_url)
+    def database_url(self) -> str:
+        return re.sub(r"^postgresql:", "postgresql+psycopg:", self.raw_database_url.get_secret_value())
 
 settings = Settings()

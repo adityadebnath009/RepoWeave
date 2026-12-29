@@ -1,9 +1,9 @@
 from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
-from langchain_ollama import ChatOllama
 
-from app.config import settings
+from app.inference import LLMError
+from app.inference.llm_client import LLMClient
 from app.schemas.memory import ExtractedMemoryPackage
 
 EXTRACTION_SYSTEM_PROMPT = """You are an expert architectural memory extraction engine for an AI coding assistant.
@@ -27,26 +27,8 @@ Separate extracted memories strictly into two categories:
 
 
 class MemoryExtractor:
-    def __init__(self,
-                model_name : Any | None = None,
-                base_url: str | None = None):
-
-        # Ensure model_name is a string. If it's an object, try to get its model_name attribute.
-        resolved_model = model_name
-        if not isinstance(model_name, str) and model_name is not None:
-            resolved_model = getattr(model_name, "model_name", settings.model_name)
-
-        self.model_name = resolved_model or settings.model_name
-        raw_url = base_url or settings.ai_base_url
-        self.base_url = raw_url.rstrip("/").removesuffix("/v1")
-
-        self.llm = ChatOllama(
-            model=self.model_name,
-            base_url=self.base_url,
-            temperature=0.0
-        )
-        self.structured_extractor  = self.llm.with_structured_output(ExtractedMemoryPackage)
-
+    def __init__(self, llm_client: LLMClient | None = None) -> None:
+        self.llm_client = llm_client or LLMClient(temperature=0.0)
 
     def extract_memories(
         self,
@@ -82,12 +64,15 @@ class MemoryExtractor:
             HumanMessage(content=user_content),
         ]
         try:
-            result = self.structured_extractor.invoke(messages)
-            if isinstance(result, ExtractedMemoryPackage):
-                return result
-            return ExtractedMemoryPackage(user_facts=[], project_facts=[])
-        except Exception:
-            # Resilient fallback so extraction issues never crash the main chat
+            result = self.llm_client.invoke_structured(
+                messages=messages,
+                schema=ExtractedMemoryPackage,
+            )
+            
+            return result
+            
+        except LLMError:
+            
             return ExtractedMemoryPackage(user_facts=[], project_facts=[])
 
         

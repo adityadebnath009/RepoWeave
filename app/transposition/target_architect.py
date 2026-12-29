@@ -9,9 +9,8 @@ from pathlib import PurePosixPath
 from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
-from langchain_ollama import ChatOllama
 
-from app.config import settings
+from app.inference.llm_client import LLMClient
 from app.schemas.transposition import (
     TargetEvidenceManifest,
     TargetRepositoryProfile,
@@ -49,14 +48,26 @@ class TargetArchitect:
     Synthesizes structural facts into an architectural profile using structured LLM output.
     """
 
-    def __init__(self, llm: Any | None = None) -> None:
-        base_url = settings.ai_base_url.rstrip("/").removesuffix("/v1")
-        self.llm = llm or ChatOllama(
-            base_url=base_url,
-            model=settings.model_name,
-            temperature=0,
+    def __init__(
+        self,
+        llm_client: LLMClient | None = None,
+        llm: Any | None = None,
+    ) -> None:
+        if llm_client is not None:
+            self.llm_client = llm_client
+        elif llm is not None:
+            self.llm_client = LLMClient(model=llm)
+        else:
+            self.llm_client = LLMClient(temperature=0.0)
+
+        self.llm = self.llm_client.model
+        self._default_structured_llm = (
+            self.llm.with_structured_output(TargetRepositoryProfile)
+            if hasattr(self.llm, "with_structured_output")
+            else None
         )
-        self.structured_llm = self.llm.with_structured_output(TargetRepositoryProfile)
+        self.structured_llm = self._default_structured_llm
+        
 
     def analyze_manifest(self, manifest: TargetEvidenceManifest) -> TargetRepositoryProfile:
         """
@@ -117,9 +128,11 @@ class TargetArchitect:
             HumanMessage(content=user_content),
         ]
 
-        result = self.structured_llm.invoke(messages)
-        if isinstance(result, TargetRepositoryProfile):
-            return result
+        if self.structured_llm is not None and self.structured_llm is not self._default_structured_llm:
+            result = self.structured_llm.invoke(messages)
+            if isinstance(result, TargetRepositoryProfile):
+                return result
+            return TargetRepositoryProfile.model_validate(result)
 
-        # Fallback if raw dict is returned
-        return TargetRepositoryProfile.model_validate(result)
+        return self.llm_client.invoke_structured(messages=messages, schema=TargetRepositoryProfile)
+

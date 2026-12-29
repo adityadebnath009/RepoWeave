@@ -8,7 +8,7 @@ Verifies:
 """
 import time
 from app.config import settings
-from app.inference.ollama_client import OllamaClient
+from app.inference.llm_client import LLMClient
 from app.repositories.in_memory import InMemoryConversationRepository
 from app.schemas.chat import ChatRequest
 from app.services.compactor import Compactor
@@ -21,7 +21,7 @@ def run_live_llm_test():
     print("=" * 75)
 
     repo = InMemoryConversationRepository()
-    client = OllamaClient()
+    client = LLMClient()
     compactor = Compactor()
 
     service = ConversationService(

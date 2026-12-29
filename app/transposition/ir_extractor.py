@@ -9,25 +9,25 @@ intermediate representation (FrameworkAgnosticIR).
 from __future__ import annotations
 
 import ast
+import logging
 from typing import Any
 
-from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel
 
-from app.config import settings
-from app.inference.base import InferenceClient
-from app.inference.ollama_client import OllamaClient
-from app.schemas.slice import CodeSymbol, SymbolKind, VerticalSlice
+from app.inference.factory import LLMError
+from app.inference.llm_client import LLMClient
+from app.schemas.slice import SymbolKind, VerticalSlice
 from app.schemas.transposition import (
     AlgorithmStep,
     DataContract,
     DataContractField,
     FrameworkAgnosticIR,
     PureAlgorithm,
-    StateMachine,
-    StateTransition,
     TranspositionState,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class CandidateFacts(BaseModel):
@@ -45,9 +45,9 @@ class IRExtractor:
     deterministic-first sandwich (AST pre-facts -> LLM extraction -> AST validation).
     """
 
-    def __init__(self, inference_client: InferenceClient | None = None) -> None:
-        self.client = inference_client or OllamaClient()
-        self.settings = settings
+    def __init__(self, llm_client: LLMClient | None = None) -> None:
+        self.llm_client = llm_client or LLMClient(temperature=0.0)
+        
 
     def extract_ir(self, vertical_slice: VerticalSlice) -> FrameworkAgnosticIR:
         """
@@ -86,7 +86,7 @@ class IRExtractor:
                     fields: list[DataContractField] = []
                     try:
                         tree = ast.parse(sym.source_code)
-                        for node in ast.walk(tree):
+                        for node in tree.body:
                             if isinstance(node, ast.ClassDef):
                                 for item in node.body:
                                     if isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name):
@@ -96,8 +96,9 @@ class IRExtractor:
                                         fields.append(
                                             DataContractField(name=fname, field_type=ftype, is_required=is_req)
                                         )
-                    except Exception:
-                        pass
+                                break
+                    except SyntaxError as exc:
+                        logger.warning("Unable to parse class source for %s: %s", sym.name, exc)
                     if not fields:
                         fields = [DataContractField(name="raw_data", field_type="dict[str, Any]", is_required=True)]
                     candidate_contracts.append(
@@ -117,7 +118,7 @@ class IRExtractor:
                         ret = ast.unparse(node.returns) if node.returns else "None"
                         symbol_signatures[sym.symbol_id] = f"({', '.join(args)}) -> {ret}"
                         break
-            except Exception:
+            except (SyntaxError, TypeError, ValueError):
                 symbol_signatures[sym.symbol_id] = "()"
 
         # Reconstruct call flow sequence from resolved call graph
@@ -173,23 +174,18 @@ class IRExtractor:
         )
 
         try:
-            llm = self.client.get_llm(temperature=0.0)
-            structured_llm = llm.with_structured_output(FrameworkAgnosticIR)
-            prompt = ChatPromptTemplate.from_messages([
-                ("system", system_prompt),
-                ("human", "{input_text}"),
-            ])
-            chain = prompt | structured_llm
-            result = chain.invoke({"input_text": user_prompt})
-            if isinstance(result, FrameworkAgnosticIR):
-                return result
-            if isinstance(result, dict):
-                return FrameworkAgnosticIR.model_validate(result)
-        except Exception:
-            pass
 
-        # Deterministic Fallback if LLM fails
-        return self._deterministic_fallback_ir(slice_data, facts)
+            messages = [
+                SystemMessage(system_prompt),
+                HumanMessage(user_prompt)
+            ]
+
+            return self.llm_client.invoke_structured(messages=messages, schema=FrameworkAgnosticIR)
+           
+        except LLMError:
+            return self._deterministic_fallback_ir(slice_data=slice_data, facts=facts)
+
+        
 
     def _deterministic_fallback_ir(
         self,
@@ -255,11 +251,14 @@ class IRExtractor:
         """
         ir.feature_name = slice_data.feature_name
 
-        # Ensure provenance files and symbols match input slice
-        if not ir.source_provenance_files:
-            ir.source_provenance_files = list(slice_data.files_involved)
-        if not ir.source_symbol_ids:
-            ir.source_symbol_ids = [s.symbol_id for s in slice_data.symbols]
+        # Filter provenance strictly to files and symbols present in the input slice
+        valid_files = set(slice_data.files_involved)
+        verified_files = [f for f in ir.source_provenance_files if f in valid_files]
+        ir.source_provenance_files = list(dict.fromkeys(verified_files)) or list(slice_data.files_involved)
+
+        valid_symbol_ids = {s.symbol_id for s in slice_data.symbols}
+        verified_symbol_ids = [sid for sid in ir.source_symbol_ids if sid in valid_symbol_ids]
+        ir.source_symbol_ids = list(dict.fromkeys(verified_symbol_ids)) or [s.symbol_id for s in slice_data.symbols]
 
         # If LLM extracted 0 algorithms, populate the fallback algorithm
         if not ir.algorithms:

@@ -5,10 +5,15 @@ with typed decisions: REUSE, EXTEND, CREATE, and ADAPT.
 Uses evidence-based convention mapping from TargetConventionMap and TargetEvidenceManifest.
 Provides the plan_adaptation_node for LangGraph StateGraph execution.
 """
+import logging
 import re
 from typing import Any
 
-from app.inference.ollama_client import OllamaClient
+from langchain.messages import HumanMessage
+
+from app.inference.factory import LLMError
+from app.inference.llm_client import LLMClient
+from app.logging import get_logger, log_event
 from app.schemas.transposition import (
     AdaptationPlan,
     ComponentAction,
@@ -43,15 +48,15 @@ CAPABILITY_PROVIDERS: dict[str, dict[str, Any]] = {
         "default": "tenacity",
     },
 }
-
+logger = get_logger("PLANNER")
 
 class AdaptationPlanner:
     """
     Evidence-based architectural planner that maps FrameworkAgnosticIR to target codebase conventions.
     """
 
-    def __init__(self, inference_client: OllamaClient | None = None) -> None:
-        self.inference_client = inference_client
+    def __init__(self, llm_client: LLMClient | None = None) -> None:
+        self.llm_client = llm_client
 
     def plan(
         self,
@@ -71,7 +76,7 @@ class AdaptationPlanner:
         )
 
         # Step 2: Attempt LLM Synthesis if client is configured
-        if self.inference_client and self.inference_client.is_available():
+        if self.llm_client is not None:
             try:
                 llm_plan = self._llm_synthesize_plan(
                     ir=ir,
@@ -81,9 +86,8 @@ class AdaptationPlanner:
                 )
                 if self._validate_plan(llm_plan, target_profile):
                     return llm_plan
-            except Exception:
-                # LLM synthesis failed; gracefully continue to deterministic plan
-                pass
+            except LLMError as exc:
+                log_event(logger, "llm_synthesis_failed", level=logging.WARNING, error=str(exc))
 
         # Step 3: Deterministic Fallback & Validation
         plan = AdaptationPlan(
@@ -216,10 +220,10 @@ class AdaptationPlanner:
         Only suggests new libraries if the target repository lacks the capability.
         """
         algo_text = " ".join([f"{a.name} {' '.join(s.description for s in a.steps)}" for a in ir.algorithms]).lower()
-        declared = set(d.lower() for d in (manifest.declared_dependencies if manifest else []))
+        declared = {d.lower() for d in (manifest.declared_dependencies if manifest else [])}
 
         needed_libs: list[str] = []
-        for cap_name, cap_meta in CAPABILITY_PROVIDERS.items():
+        for cap_meta in CAPABILITY_PROVIDERS.values():
             if any(k in algo_text for k in cap_meta["keywords"]):
                 # Check if any supported library for this capability is already declared in target
                 already_satisfied = any(
@@ -274,7 +278,8 @@ class AdaptationPlanner:
             f"Pre-inferred dependencies: {pre_deps}\n\n"
             f"Synthesize an exact AdaptationPlan adhering strictly to Clean Architecture separation."
         )
-        return self.inference_client.generate_structured(prompt, AdaptationPlan)
+        assert self.llm_client is not None
+        return self.llm_client.invoke_structured([HumanMessage(content=prompt)], AdaptationPlan)
 
     def _validate_plan(self, plan: AdaptationPlan, profile: TargetRepositoryProfile) -> bool:
         """Validates that all mappings in the plan strictly conform to target conventions."""

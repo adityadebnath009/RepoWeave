@@ -2,6 +2,7 @@
 interfaces.py - Abstract protocol definitions for code parsing and slicing.
 Clean Architecture Persistence / Infrastructure abstraction layer.
 """
+from collections.abc import Sequence
 from typing import Protocol, runtime_checkable
 from app.schemas.slice import CodeSymbol, EntryPoint, FunctionCall, ImportStatement, VerticalSlice
 
@@ -62,7 +63,7 @@ class EntryPointFinder(Protocol):
 
     def find_entry_points(
         self,
-        symbols: list[CodeSymbol],
+        symbols: Sequence[CodeSymbol],
         query: str | None = None,
     ) -> list[EntryPoint]:
         """

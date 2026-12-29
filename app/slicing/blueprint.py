@@ -4,6 +4,7 @@ Renders an extracted VerticalSlice into interactive Mermaid flowcharts
 and comprehensive Markdown architectural specification documents.
 """
 import re
+
 from app.schemas.slice import SymbolKind, VerticalSlice
 
 

@@ -3,15 +3,29 @@ deconstructor_service.py - High-level Feature Deconstruction Application Orchest
 Orchestrates repository scanning, AST symbol parsing, static call graph resolution,
 entry point discovery, vertical slice extraction, and architectural blueprint generation.
 """
+import logging
 from pathlib import Path
-from typing import Sequence
-from app.schemas.slice import CodeSymbol, EntryPoint, ImportStatement, SymbolKind, VerticalSlice
+
+from app.schemas.slice import (
+    CodeSymbol,
+    EntryPoint,
+    ImportStatement,
+    SymbolKind,
+    VerticalSlice,
+)
 from app.slicing.ast_parser import PythonAstParser
 from app.slicing.blueprint import BlueprintGenerator
 from app.slicing.call_graph import CallGraphTracer
 from app.slicing.extractor import SliceExtractor
-from app.slicing.interfaces import CallGraphResolver, EntryPointFinder, FeatureSlicer, SymbolParser
+from app.slicing.interfaces import (
+    CallGraphResolver,
+    EntryPointFinder,
+    FeatureSlicer,
+    SymbolParser,
+)
 from app.slicing.locator import EntryPointLocator
+
+logger = logging.getLogger(__name__)
 
 # Directories that should be skipped during repository scanning
 IGNORED_DIRS = {
@@ -46,11 +60,11 @@ class FeatureDeconstructorService:
         slicer: FeatureSlicer | None = None,
         blueprint_generator: BlueprintGenerator | None = None,
     ) -> None:
-        self.parser = parser or PythonAstParser()
-        self.call_graph_resolver = call_graph_resolver or CallGraphTracer()
-        self.entry_point_finder = entry_point_finder or EntryPointLocator()
-        self.slicer = slicer or SliceExtractor()
-        self.blueprint_generator = blueprint_generator or BlueprintGenerator()
+        self.parser: SymbolParser = parser or PythonAstParser()
+        self.call_graph_resolver: CallGraphResolver = call_graph_resolver or CallGraphTracer()
+        self.entry_point_finder: EntryPointFinder = entry_point_finder or EntryPointLocator()
+        self.slicer: FeatureSlicer = slicer or SliceExtractor()
+        self.blueprint_generator: BlueprintGenerator = blueprint_generator or BlueprintGenerator()
 
     def scan_repository(
         self, repo_path: Path | str
@@ -72,19 +86,24 @@ class FeatureDeconstructorService:
         all_symbols: list[CodeSymbol] = []
         imports_by_file: dict[str, list[ImportStatement]] = {}
 
-        for py_file in root.rglob("*.py"):
-            # Skip ignored directories
-            if any(part in IGNORED_DIRS for part in py_file.parts):
+        for py_file in sorted(root.rglob("*.py")):
+            if not py_file.is_file():
                 continue
 
-            rel_path = str(py_file.relative_to(root))
+            # Skip ignored directories strictly within the target repository root
+            rel = py_file.relative_to(root)
+            if any(part in IGNORED_DIRS for part in rel.parts[:-1]):
+                continue
+
+            rel_path = rel.as_posix()
             try:
                 code = py_file.read_text(encoding="utf-8")
                 symbols, imports = self.parser.parse_code(code, rel_path)
                 all_symbols.extend(symbols)
                 imports_by_file[rel_path] = imports
-            except Exception:
+            except (OSError, UnicodeDecodeError, SyntaxError, ValueError) as exc:
                 # Tolerate unparseable syntax or encoding glitches in legacy repos
+                logger.warning("Skipping unparseable file '%s': %s: %s", rel_path, type(exc).__name__, exc)
                 continue
 
         return all_symbols, imports_by_file
@@ -139,8 +158,12 @@ class FeatureDeconstructorService:
             matched = next((s for s in symbols if s.symbol_id == entry_point_id), None)
             if not matched:
                 raise ValueError(f"Specified entry_point_id '{entry_point_id}' was not found in parsed symbols.")
-            entry_type = "http_route" if matched.kind == SymbolKind.ROUTE else "public_api"
-            entry_point = EntryPoint(symbol=matched, entry_type=entry_type)
+            found_eps = self.entry_point_finder.find_entry_points([matched])
+            if found_eps:
+                entry_point = found_eps[0]
+            else:
+                entry_type = "http_route" if matched.kind == SymbolKind.ROUTE else "public_api"
+                entry_point = EntryPoint(symbol=matched, entry_type=entry_type)
         else:
             search_query = query or feature_name
             ranked_entry_points = self.entry_point_finder.find_entry_points(symbols, query=search_query)

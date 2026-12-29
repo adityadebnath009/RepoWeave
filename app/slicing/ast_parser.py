@@ -3,8 +3,8 @@ ast_parser.py - Concrete Python AST parser implementing the SymbolParser protoco
 Uses Python's standard library `ast` module (zero external dependencies).
 """
 import ast
+
 from app.schemas.slice import CodeSymbol, ImportStatement, SymbolKind
-from app.slicing.interfaces import SymbolParser
 
 ROUTING_DECORATOR_NAMES = {
     "get",
@@ -17,7 +17,22 @@ ROUTING_DECORATOR_NAMES = {
     "route",
     "api_route",
     "websocket",
+    "websocket_route",
 }
+
+
+def _collect_target_names(target: ast.AST) -> list[str]:
+    """Recursively collects assigned identifier names from simple, starred, or nested targets."""
+    if isinstance(target, ast.Name):
+        return [target.id]
+    if isinstance(target, ast.Starred):
+        return _collect_target_names(target.value)
+    if isinstance(target, (ast.Tuple, ast.List)):
+        names: list[str] = []
+        for elt in target.elts:
+            names.extend(_collect_target_names(elt))
+        return names
+    return []
 
 
 def _extract_callee_name(func_node: ast.AST) -> str | None:
@@ -26,7 +41,7 @@ def _extract_callee_name(func_node: ast.AST) -> str | None:
         return func_node.id
     if isinstance(func_node, ast.Attribute):
         value_name = _extract_callee_name(func_node.value)
-        return f"{value_name}.{func_node.attr}" if value_name else func_node.attr
+        return f"{value_name}.{func_node.attr}" if value_name else None
     if isinstance(func_node, ast.Call):
         base_name = _extract_callee_name(func_node.func)
         return f"{base_name}()" if base_name else None
@@ -66,7 +81,6 @@ class _AstSymbolVisitor(ast.NodeVisitor):
     """Internal AST visitor that walks a Python module and collects symbols and imports."""
 
     def __init__(self, source_code: str, file_path: str) -> None:
-        self.source_code = source_code
         self.file_path = file_path
         self.source_lines = source_code.splitlines()
         self.symbols: list[CodeSymbol] = []
@@ -83,30 +97,56 @@ class _AstSymbolVisitor(ast.NodeVisitor):
     def _is_route(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
         """Detects if a function is decorated with a web framework route decorator."""
         for dec in node.decorator_list:
-            # Matches @app.get("/..."), @router.post("/...")
-            if isinstance(dec, ast.Call) and isinstance(dec.func, ast.Attribute):
-                if dec.func.attr.lower() in ROUTING_DECORATOR_NAMES:
+            # Resolve decorator target (strip call wrapper if present)
+            target = dec.func if isinstance(dec, ast.Call) else dec
+
+            # Matches @app.get("/..."), @router.post("/..."), @app.get
+            if isinstance(target, ast.Attribute):
+                attr = target.attr.lower()
+                if attr in ROUTING_DECORATOR_NAMES:
+                    receiver = _extract_callee_name(target.value) or ""
+                    # Avoid false positives from test mocks like @mock.patch / @unittest.mock.patch
+                    if attr == "patch" and "mock" in receiver.lower():
+                        continue
                     return True
-            # Matches @app.get (without parentheses)
-            elif isinstance(dec, ast.Attribute):
-                if dec.attr.lower() in ROUTING_DECORATOR_NAMES:
-                    return True
-            # Matches @route("/...")
-            elif isinstance(dec, ast.Call) and isinstance(dec.func, ast.Name):
-                if dec.func.id.lower() in ROUTING_DECORATOR_NAMES:
+            # Matches @route("/...") and bare @route
+            elif isinstance(target, ast.Name):
+                name = target.id.lower()
+                if name in ROUTING_DECORATOR_NAMES and name != "patch":
                     return True
         return False
 
     def _extract_outgoing_calls(self, node: ast.AST) -> list[str]:
-        """Extracts all non-nested outgoing call expressions from an AST block."""
+        """Extracts all non-nested outgoing call expressions from an AST node."""
         extractor = _CallExtractor()
+        if isinstance(node, (ast.Assign, ast.AnnAssign)):
+            if node.value is not None:
+                extractor.visit(node.value)
+            return extractor.calls
+
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for default in node.args.defaults:
+                extractor.visit(default)
+            for kw_default in node.args.kw_defaults:
+                if kw_default is not None:
+                    extractor.visit(kw_default)
+            for dec in node.decorator_list:
+                # Visit decorator arguments (e.g. dependencies=[Depends(auth)])
+                # without emitting the decorator call itself (e.g. router.get)
+                if isinstance(dec, ast.Call):
+                    for arg in dec.args:
+                        extractor.visit(arg)
+                    for kw in dec.keywords:
+                        extractor.visit(kw.value)
+
         for stmt in getattr(node, "body", []):
             extractor.visit(stmt)
         return extractor.calls
 
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
         name = node.name
-        qualified_name = f"{self.current_class}.{name}" if self.current_class else name
+        scope = self.current_function or self.current_class
+        qualified_name = f"{scope}.{name}" if scope else name
         raw_start = min([d.lineno for d in node.decorator_list] + [node.lineno])
         line_start = max(1, raw_start)
         line_end = max(line_start, node.end_lineno or line_start)
@@ -128,15 +168,19 @@ class _AstSymbolVisitor(ast.NodeVisitor):
         )
         self.symbols.append(symbol)
 
-        # Push class scope for inner methods/classes
+        # Push class scope and clear function scope so inner methods classify as METHOD
         old_class = self.current_class
+        old_function = self.current_function
         self.current_class = qualified_name
+        self.current_function = None
         self.generic_visit(node)
         self.current_class = old_class
+        self.current_function = old_function
 
     def _handle_function(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         name = node.name
-        qualified_name = f"{self.current_class}.{name}" if self.current_class else name
+        scope = self.current_function or self.current_class
+        qualified_name = f"{scope}.{name}" if scope else name
         raw_start = min([d.lineno for d in node.decorator_list] + [node.lineno])
         line_start = max(1, raw_start)
         line_end = max(line_start, node.end_lineno or line_start)
@@ -144,7 +188,7 @@ class _AstSymbolVisitor(ast.NodeVisitor):
         # Classify symbol kind
         if self._is_route(node):
             kind = SymbolKind.ROUTE
-        elif self.current_class is not None:
+        elif self.current_class is not None and self.current_function is None:
             kind = SymbolKind.METHOD
         else:
             kind = SymbolKind.FUNCTION
@@ -187,13 +231,9 @@ class _AstSymbolVisitor(ast.NodeVisitor):
 
             names_to_add: list[str] = []
             for target in node.targets:
-                if isinstance(target, ast.Name):
-                    names_to_add.append(target.id)
-                elif isinstance(target, (ast.Tuple, ast.List)):
-                    for elt in target.elts:
-                        if isinstance(elt, ast.Name):
-                            names_to_add.append(elt.id)
+                names_to_add.extend(_collect_target_names(target))
 
+            outgoing_calls = self._extract_outgoing_calls(node)
             for var_name in names_to_add:
                 symbol = CodeSymbol(
                     name=var_name,
@@ -203,7 +243,7 @@ class _AstSymbolVisitor(ast.NodeVisitor):
                     line_start=line_start,
                     line_end=line_end,
                     source_code=source_snippet,
-                    outgoing_calls=self._extract_outgoing_calls(node),
+                    outgoing_calls=list(outgoing_calls),
                 )
                 self.symbols.append(symbol)
         self.generic_visit(node)
@@ -238,7 +278,6 @@ class _AstSymbolVisitor(ast.NodeVisitor):
                 line_number=node.lineno,
             )
             self.imports.append(stmt)
-        self.generic_visit(node)
 
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
         prefix = "." * node.level if node.level else ""
@@ -254,7 +293,6 @@ class _AstSymbolVisitor(ast.NodeVisitor):
             line_number=node.lineno,
         )
         self.imports.append(stmt)
-        self.generic_visit(node)
 
 
 class PythonAstParser:

@@ -2,10 +2,129 @@
 call_graph.py - Builds the directed dependency graph and resolves symbol calls.
 Implements the CallGraphResolver protocol using SymbolTable and a 4-stage waterfall.
 """
+import builtins
+import re
 from collections import defaultdict
+from pathlib import PurePosixPath
+
 from app.schemas.slice import CodeSymbol, FunctionCall, ImportStatement, SymbolKind
-from app.slicing.interfaces import CallGraphResolver
 from app.slicing.symbol_table import SymbolTable
+
+_BUILTINS: frozenset[str] = frozenset(dir(builtins))
+
+# Common container, IO, and lifecycle method names that must not match an
+# unrelated receiver via the unique-import fallback (Pass 2b).
+_GENERIC_METHOD_NAMES: frozenset[str] = frozenset(
+    {
+        "get", "set", "update", "items", "keys", "values", "pop", "popitem",
+        "setdefault", "clear", "copy", "close", "aclose", "open", "read",
+        "readline", "readlines", "write", "writelines", "flush", "seek",
+        "tell", "append", "extend", "insert", "remove", "add", "discard",
+        "count", "index", "sort", "reverse", "encode", "decode", "format",
+        "split", "rsplit", "splitlines", "join", "strip", "lstrip", "rstrip",
+        "lower", "upper", "title", "replace", "startswith", "endswith",
+        "find", "rfind", "match", "search", "sub", "send", "recv", "next",
+        "reset", "start", "stop", "run", "execute", "handle", "process",
+        "parse", "load", "dump", "save", "delete", "create", "check", "init",
+        "clone", "merge", "diff", "peek", "put", "fetch", "wait", "cancel",
+    }
+)
+
+
+def _split_identifier_tokens(identifier: str) -> list[str]:
+    """Splits snake_case, dotted, or CamelCase identifiers into lowercase word tokens."""
+    normalized = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", identifier)
+    return [tok.lower() for tok in re.split(r"[_\.]+", normalized) if tok]
+
+
+def _token_matches(rec_tok: str, cand_tok: str) -> bool:
+    """Checks whether a receiver token matches a class/module token."""
+    if rec_tok == cand_tok:
+        return True
+    if len(rec_tok) >= 3 and len(cand_tok) >= 3:
+        if rec_tok.rstrip("s") == cand_tok.rstrip("s"):
+            return True
+        if cand_tok.startswith(rec_tok) or rec_tok.startswith(cand_tok):
+            return True
+        # Shared 5-char stem (e.g. 'escalate' <-> 'escalation', 'penalty' <-> 'penalties')
+        if len(rec_tok) >= 5 and len(cand_tok) >= 5 and rec_tok[:5] == cand_tok[:5]:
+            return True
+        # Compound word containment (e.g. 'load' inside 'workload')
+        if len(rec_tok) >= 4 and rec_tok in cand_tok:
+            return True
+    return False
+
+
+def _receiver_matches_class(
+    receiver: str,
+    class_name: str,
+    alias_map: dict[str, str],
+    source_module: str = "",
+) -> bool:
+    """Checks high-confidence affinity between a call receiver and an imported class or its module."""
+    if alias_map.get(receiver) == class_name:
+        return True
+
+    rec = receiver.lstrip("_").lower()
+    if len(rec) < 2:
+        return False
+
+    cls_tokens = _split_identifier_tokens(class_name)
+    mod_tokens = _split_identifier_tokens(source_module.lstrip(".")) if source_module else []
+    rec_tokens = _split_identifier_tokens(rec)
+    if not rec_tokens or (not cls_tokens and not mod_tokens):
+        return False
+
+    # Match exact initials for short acronyms (e.g. 'ws' -> WebSocketHub)
+    if cls_tokens and len(rec) >= 2 and rec.isalpha():
+        initials = "".join(tok[0] for tok in cls_tokens)
+        if initials.startswith(rec) or rec == initials:
+            return True
+
+    candidate_tokens = cls_tokens + mod_tokens
+    for rt in rec_tokens:
+        if len(rt) < 2:
+            continue
+        if any(_token_matches(rt, ct) for ct in candidate_tokens):
+            return True
+
+    return False
+
+
+def _module_matches_file(source_module: str, caller_file: str, target_file: str) -> bool:
+    """Checks whether an import's source_module resolves to target_file (supports relative imports)."""
+    if not source_module:
+        return False
+
+    caller_p = PurePosixPath(caller_file.replace("\\", "/"))
+    target_p = PurePosixPath(target_file.replace("\\", "/"))
+
+    if target_p.name == "__init__.py":
+        target_mod = "" if target_p.parent == PurePosixPath(".") else target_p.parent.as_posix()
+    else:
+        target_mod = target_p.with_suffix("").as_posix()
+
+    if not target_mod:
+        return False
+
+    if source_module.startswith("."):
+        level = len(source_module) - len(source_module.lstrip("."))
+        rel_mod = source_module[level:].replace(".", "/")
+        base = caller_p.parent
+        for _ in range(level - 1):
+            if base == PurePosixPath("."):
+                break
+            base = base.parent
+        if base == PurePosixPath("."):
+            expected = rel_mod
+        elif rel_mod:
+            expected = f"{base.as_posix()}/{rel_mod}"
+        else:
+            expected = base.as_posix()
+        return bool(expected) and (target_mod == expected or target_mod.endswith(f"/{expected}"))
+
+    mod_path = source_module.replace(".", "/")
+    return target_mod == mod_path or target_mod.endswith(f"/{mod_path}")
 
 
 class CallGraphTracer:
@@ -31,7 +150,7 @@ class CallGraphTracer:
         forward_graph: dict[str, set[str]] = defaultdict(set)
 
         for caller in symbols:
-            # Classes and pure variables don't initiate runtime call edges directly
+            # Pure variables don't initiate runtime call edges directly
             if caller.kind == SymbolKind.VARIABLE:
                 continue
 
@@ -72,17 +191,16 @@ class CallGraphTracer:
         # -------------------------------------------------------------
         # STAGE 1: Local Scope (Same Class or Same File)
         # -------------------------------------------------------------
-        # 1a. Call on 'self' within a class (e.g. self.calculate or self._helper)
+        # 1a. Call on 'self' within a class (walk up enclosing classes if nested)
         if clean_callee.startswith("self.") and "." in caller.qualified_name:
-            caller_class = caller.qualified_name.rsplit(".", 1)[0]
             method_name = clean_callee.split(".", 1)[1]
-            local_method = table.find_in_class(caller_class, method_name)
-            if not local_method and "." in caller_class:
-                # Check enclosing class if nested
-                outer_class = caller_class.split(".")[0]
-                local_method = table.find_in_class(outer_class, method_name)
-            if local_method:
-                return local_method.symbol_id
+            parts = caller.qualified_name.split(".")[:-1]
+            while parts:
+                candidate_class = ".".join(parts)
+                local_method = table.find_in_class(candidate_class, method_name)
+                if local_method and local_method.file_path == caller.file_path:
+                    return local_method.symbol_id
+                parts.pop()
 
         # 1b. Direct call in the same file (e.g. validate_order)
         if "." not in clean_callee:
@@ -95,7 +213,7 @@ class CallGraphTracer:
             prefix, attr = clean_callee.split(".", 1)
             class_in_file = table.find_in_file(caller.file_path, prefix)
             if class_in_file and class_in_file.kind == SymbolKind.CLASS:
-                method_in_class = table.find_in_class(prefix, attr) or table.lookup_by_id(f"{caller.file_path}:{prefix}.{attr}")
+                method_in_class = table.lookup_by_id(f"{caller.file_path}:{prefix}.{attr}")
                 if method_in_class:
                     return method_in_class.symbol_id
 
@@ -106,30 +224,39 @@ class CallGraphTracer:
             # 2a. Direct imported module name (import setup_app -> setup_app())
             if not imp.is_from:
                 if clean_callee == imp.source_module:
-                    syms = table.find_by_name(clean_callee)
-                    if syms:
-                        return syms[0].symbol_id
+                    matching_syms = [
+                        s
+                        for s in table.find_by_name(clean_callee)
+                        if _module_matches_file(imp.source_module, caller.file_path, s.file_path)
+                    ]
+                    if matching_syms:
+                        return matching_syms[0].symbol_id
                 # 2b. Module attribute call (import auth_module -> auth_module.verify())
                 if clean_callee.startswith(f"{imp.source_module}."):
                     fn_name = clean_callee.split(".", 1)[1]
-                    mod_path = imp.source_module.replace(".", "/")
-                    matching_syms = [s for s in table.find_by_name(fn_name) if mod_path in s.file_path]
+                    matching_syms = [
+                        s
+                        for s in table.find_by_name(fn_name)
+                        if _module_matches_file(imp.source_module, caller.file_path, s.file_path)
+                    ]
                     if matching_syms:
                         return matching_syms[0].symbol_id
-                    by_name = table.find_by_name(fn_name)
-                    if by_name:
-                        return by_name[0].symbol_id
 
             if imp.is_from:
+                aliased_away = set(imp.alias_map.values()) - set(imp.alias_map.keys())
                 for name in imp.imported_names:
-                    # Direct function call: from auth import hash_pwd -> hash_pwd()
+                    # Skip original name when it was only bound under an alias
+                    if name in aliased_away:
+                        continue
+                    # Direct function/class call: from auth import hash_pwd -> hash_pwd()
                     if clean_callee == name:
-                        syms = [s for s in table.find_by_name(name) if imp.source_module.replace(".", "/") in s.file_path]
+                        syms = [
+                            s
+                            for s in table.find_by_name(name)
+                            if _module_matches_file(imp.source_module, caller.file_path, s.file_path)
+                        ]
                         if syms:
                             return syms[0].symbol_id
-                        by_name = table.find_by_name(name)
-                        if by_name:
-                            return by_name[0].symbol_id
 
         # Method call on imported class (e.g. self.discount.calculate() or DiscountEngine.calculate())
         if "." in clean_callee:
@@ -137,29 +264,35 @@ class CallGraphTracer:
             method_part = parts[-1]
             receiver = parts[-2] if len(parts) >= 2 else ""
 
-            # Pass 2a: High-confidence affinity match (receiver name aligns with imported class or alias)
             if receiver and receiver != "self":
+                # Pass 2a: High-confidence affinity match (receiver aligns with imported class, module, or alias)
                 for imp in file_imports:
                     if imp.is_from:
                         for name in imp.imported_names:
-                            # Receiver substring matches class name or alias
-                            is_match = (
-                                receiver.lower() in name.lower()
-                                or name.lower().startswith(receiver.lower())
-                                or imp.alias_map.get(receiver) == name
-                            )
-                            if is_match:
+                            if _receiver_matches_class(receiver, name, imp.alias_map, imp.source_module):
                                 class_method = table.find_in_class(name, method_part)
-                                if class_method:
+                                if class_method and _module_matches_file(
+                                    imp.source_module, caller.file_path, class_method.file_path
+                                ):
                                     return class_method.symbol_id
 
-            # Pass 2b: Fallback to any imported class implementing the method
-            for imp in file_imports:
-                if imp.is_from:
-                    for name in imp.imported_names:
-                        class_method = table.find_in_class(name, method_part)
-                        if class_method:
-                            return class_method.symbol_id
+                # Pass 2b: Guarded fallback only for unique, non-generic, non-dunder methods
+                if (
+                    method_part not in _GENERIC_METHOD_NAMES
+                    and not (method_part.startswith("__") and method_part.endswith("__"))
+                ):
+                    candidates: list[str] = []
+                    for imp in file_imports:
+                        if imp.is_from:
+                            for name in imp.imported_names:
+                                class_method = table.find_in_class(name, method_part)
+                                if class_method and _module_matches_file(
+                                    imp.source_module, caller.file_path, class_method.file_path
+                                ):
+                                    if class_method.symbol_id not in candidates:
+                                        candidates.append(class_method.symbol_id)
+                    if len(candidates) == 1:
+                        return candidates[0]
 
         # -------------------------------------------------------------
         # STAGE 3: Aliases (import X as Y or from X import Y as Z)
@@ -167,24 +300,40 @@ class CallGraphTracer:
         for imp in file_imports:
             for alias, original in imp.alias_map.items():
                 if clean_callee == alias:
-                    syms = table.find_by_name(original)
-                    if syms:
-                        return syms[0].symbol_id
-                if clean_callee.startswith(f"{alias}."):
-                    suffix = clean_callee.split(".", 1)[1]
-                    mod_path = imp.source_module.replace(".", "/")
-                    matching = [s for s in table.find_by_name(suffix) if mod_path in s.file_path]
+                    matching = [
+                        s
+                        for s in table.find_by_name(original)
+                        if _module_matches_file(imp.source_module, caller.file_path, s.file_path)
+                    ]
                     if matching:
                         return matching[0].symbol_id
-                    syms = table.find_by_name(suffix)
-                    if syms:
-                        return syms[0].symbol_id
+                if clean_callee.startswith(f"{alias}."):
+                    suffix = clean_callee.split(".", 1)[1]
+                    matching = [
+                        s
+                        for s in table.find_by_name(suffix)
+                        if _module_matches_file(imp.source_module, caller.file_path, s.file_path)
+                    ]
+                    if matching:
+                        return matching[0].symbol_id
 
         # -------------------------------------------------------------
-        # STAGE 4: Fallback to exact symbol matching in the index
+        # STAGE 4: Fallback to unique non-method symbol matching in the index
         # -------------------------------------------------------------
-        if "." not in clean_callee:
-            matches = table.find_by_name(clean_callee)
+        if "." not in clean_callee and clean_callee not in _BUILTINS:
+            # Never hijack an external/unresolved import or an aliased-away original name
+            explicitly_imported: set[str] = set()
+            for imp in file_imports:
+                if imp.is_from:
+                    explicitly_imported.update(imp.imported_names)
+                    explicitly_imported.update(imp.alias_map.keys())
+                else:
+                    explicitly_imported.add(imp.source_module)
+                    explicitly_imported.update(imp.alias_map.keys())
+            if clean_callee in explicitly_imported:
+                return None
+
+            matches = [s for s in table.find_by_name(clean_callee) if s.kind != SymbolKind.METHOD]
             if len(matches) == 1:
                 return matches[0].symbol_id
 

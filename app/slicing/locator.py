@@ -3,15 +3,17 @@ locator.py - Entry point discovery and ranking.
 Implements the EntryPointFinder protocol to locate HTTP routes, CLI commands,
 and public entry-point functions across codebases.
 """
+from collections.abc import Sequence
 import re
-from typing import Sequence
 from app.schemas.slice import CodeSymbol, EntryPoint, SymbolKind
+from app.slicing.ast_parser import ROUTING_DECORATOR_NAMES
 from app.slicing.interfaces import EntryPointFinder
 
 # Regex pattern to extract HTTP method and path from standard route decorators
 # Handles @router.post("/users/login"), @app.get('/items'), @route("/data", methods=["POST"])
+_ROUTE_DECORATOR_NAMES_ALT = "|".join(sorted(ROUTING_DECORATOR_NAMES, key=len, reverse=True))
 _ROUTE_DECORATOR_PATTERN = re.compile(
-    r"@[\w\.]*?(get|post|put|delete|patch|options|head|route|api_route|websocket|websocket_route)\s*\(\s*['\"]([^'\"]+)['\"]",
+    rf"@[\w\.]*?({_ROUTE_DECORATOR_NAMES_ALT})\s*\(\s*['\"]([^'\"]+)['\"]",
     re.IGNORECASE,
 )
 _HTTP_METHOD_PATTERN = re.compile(

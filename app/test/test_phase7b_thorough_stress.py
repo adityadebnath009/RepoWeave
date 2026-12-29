@@ -48,7 +48,8 @@ FIXTURES_DIR = Path("test_fixtures")
         ("rq_repo", "RQ Job Requeue", "requeue_job", 15, 5, "redis"),
         # Note: tenacity is already declared in target requirements.txt, so capability provider correctly omits it from new_dependencies
         ("tenacity_repo", "Tenacity Retry Logic", "retry", 5, 2, None),
-        ("celery_repo", "Celery Canvas Signature", "celery/canvas.py:signature", 50, 10, "redis"),
+        # Tightened call-graph & symbol-table resolution removes false-positive contracts from the Signature slice
+        ("celery_repo", "Celery Canvas Signature", "celery/canvas.py:signature", 50, 6, "redis"),
     ],
 )
 def test_real_world_repository_transposition(

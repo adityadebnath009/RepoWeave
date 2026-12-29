@@ -30,7 +30,10 @@ class SymbolTable:
     def register(self, symbol: CodeSymbol) -> None:
         """Indexes a CodeSymbol across all lookup tables."""
         self._by_id[symbol.symbol_id] = symbol
-        self._by_file[symbol.file_path][symbol.name] = symbol
+        # Only index top-level/closure symbols by bare name so class methods do not
+        # shadow builtins or module-level functions during file-scope lookups.
+        if symbol.kind not in (SymbolKind.METHOD, SymbolKind.ROUTE) or "." not in symbol.qualified_name:
+            self._by_file[symbol.file_path][symbol.name] = symbol
         self._by_file[symbol.file_path][symbol.qualified_name] = symbol
         self._by_name[symbol.name].append(symbol)
 

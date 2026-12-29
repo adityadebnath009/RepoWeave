@@ -779,6 +779,8 @@ def query_data(timeout=get_timeout(), retries=calc_retries()):
     symbols, _ = parser.parse_code(code, "defaults.py")
     assert len(symbols) == 1
     assert symbols[0].name == "query_data"
+    assert "get_timeout" in symbols[0].outgoing_calls
+    assert "calc_retries" in symbols[0].outgoing_calls
 
 
 def test_43_generator_with_yield():
@@ -1400,6 +1402,126 @@ async def api_register_user(payload: dict):
         assert s.symbol_id == f"app/api/users.py:{s.qualified_name}"
 
 
+def test_81_nested_function_and_class_scope_isolation():
+    code = '''
+class Svc:
+    def run(self):
+        def validate():
+            helper()
+        class LocalBox:
+            def open(self):
+                pass
+        return validate()
+
+    def validate(self):
+        real_validate()
+'''
+    parser = PythonAstParser()
+    symbols, _ = parser.parse_code(code, "svc.py")
+    by_id = {s.symbol_id: s for s in symbols}
+
+    assert len(by_id) == len(symbols)  # No silent symbol_id collisions
+    assert by_id["svc.py:Svc.run.validate"].kind == SymbolKind.FUNCTION
+    assert by_id["svc.py:Svc.run.validate"].outgoing_calls == ["helper"]
+    assert by_id["svc.py:Svc.validate"].kind == SymbolKind.METHOD
+    assert by_id["svc.py:Svc.validate"].outgoing_calls == ["real_validate"]
+    assert by_id["svc.py:Svc.run.LocalBox"].kind == SymbolKind.CLASS
+    assert by_id["svc.py:Svc.run.LocalBox.open"].kind == SymbolKind.METHOD
+
+
+def test_82_decorator_and_kw_default_calls():
+    code = '''
+@router.get("/me", dependencies=[Depends(build_guard())])
+def read_me(user=Depends(get_current_user), *, scope=get_default_scope()):
+    return user
+'''
+    parser = PythonAstParser()
+    symbols, _ = parser.parse_code(code, "api.py")
+    assert len(symbols) == 1
+    calls = symbols[0].outgoing_calls
+
+    assert calls.count("Depends") == 2
+    assert "build_guard" in calls
+    assert "get_default_scope" in calls
+    assert "get_current_user" not in calls  # Passed as reference, not invoked
+    assert "router.get" not in calls
+
+
+def test_83_unknown_receivers_not_stripped_to_bare_names():
+    code = '''
+def process(d, items, s):
+    items[0].save()
+    "".join(items)
+    (d or {}).get("k")
+    s.strip()
+'''
+    parser = PythonAstParser()
+    symbols, _ = parser.parse_code(code, "calls.py")
+    assert symbols[0].outgoing_calls == ["s.strip"]
+
+
+def test_84_assign_and_annassign_outgoing_calls():
+    code = '''
+app = FastAPI()
+db: Engine = create_engine("sqlite://")
+EMPTY: int
+'''
+    parser = PythonAstParser()
+    symbols, _ = parser.parse_code(code, "main.py")
+    by_name = {s.name: s for s in symbols}
+
+    assert by_name["app"].outgoing_calls == ["FastAPI"]
+    assert by_name["db"].outgoing_calls == ["create_engine"]
+    assert by_name["EMPTY"].outgoing_calls == []
+
+
+def test_85_route_detection_mock_patch_and_variants():
+    code = '''
+@patch("os.path.exists")
+def test_bare_patch(m):
+    pass
+
+@mock.patch("os.listdir")
+def test_mock_patch(m):
+    pass
+
+@unittest.mock.patch("os.getcwd")
+def test_unittest_mock_patch(m):
+    pass
+
+@route
+def bare_route():
+    pass
+
+@app.websocket_route("/ws")
+async def ws_endpoint(websocket):
+    pass
+'''
+    parser = PythonAstParser()
+    symbols, _ = parser.parse_code(code, "routes.py")
+    by_name = {s.name: s for s in symbols}
+
+    assert by_name["test_bare_patch"].kind == SymbolKind.FUNCTION
+    assert by_name["test_mock_patch"].kind == SymbolKind.FUNCTION
+    assert by_name["test_unittest_mock_patch"].kind == SymbolKind.FUNCTION
+    assert by_name["bare_route"].kind == SymbolKind.ROUTE
+    assert by_name["ws_endpoint"].kind == SymbolKind.ROUTE
+
+
+def test_86_starred_and_nested_tuple_unpacking():
+    code = '''
+first, *rest = get_items()
+(x, (y, z)) = get_nested()
+'''
+    parser = PythonAstParser()
+    symbols, _ = parser.parse_code(code, "vars.py")
+    names = [s.name for s in symbols]
+
+    assert names == ["first", "rest", "x", "y", "z"]
+    assert all(s.outgoing_calls == ["get_items"] for s in symbols[:2])
+    assert all(s.outgoing_calls == ["get_nested"] for s in symbols[2:])
+
+
 if __name__ == "__main__":
     print("Running PythonAstParser tests...")
     test_01_protocol_conformance()
@@ -1499,4 +1621,12 @@ if __name__ == "__main__":
     test_79_function_with_only_docstring()
     test_80_comprehensive_full_file_simulation()
 
-    print("🎉 ALL 80 PythonAstParser test cases passed successfully!")
+    # Regression tests: 81 to 86
+    test_81_nested_function_and_class_scope_isolation()
+    test_82_decorator_and_kw_default_calls()
+    test_83_unknown_receivers_not_stripped_to_bare_names()
+    test_84_assign_and_annassign_outgoing_calls()
+    test_85_route_detection_mock_patch_and_variants()
+    test_86_starred_and_nested_tuple_unpacking()
+
+    print("🎉 ALL 86 PythonAstParser test cases passed successfully!")

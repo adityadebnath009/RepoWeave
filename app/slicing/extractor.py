@@ -69,7 +69,11 @@ class SliceExtractor:
                     for i in range(1, num_classes + 1):
                         ancestor_name = ".".join(parts[:i])
                         parent_class = table.find_in_file(sym.file_path, ancestor_name) or table.lookup_by_id(f"{sym.file_path}:{ancestor_name}")
-                        if parent_class and parent_class.symbol_id not in reachable_symbols_dict:
+                        if (
+                            parent_class
+                            and parent_class.kind == SymbolKind.CLASS
+                            and parent_class.symbol_id not in reachable_symbols_dict
+                        ):
                             reachable_symbols_dict[parent_class.symbol_id] = parent_class
 
                 # Lexical Enclosure / Closure Preservation:

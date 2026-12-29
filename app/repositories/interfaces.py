@@ -11,10 +11,15 @@ class ConversationRepository(Protocol):
     Abstract intterface for conversation and memory storage
     """
 
-    def get_or_create_conversation(self, conversation_id: str | None, user_id: str) -> str:
+    def get_or_create_conversation(
+        self,
+        conversation_id: str | None,
+        user_id: str,
+        project_id: str | None = None,
+    ) -> str:
         """
         Get or create a conversation for the given user ID.
-        Retrieves an existing conversation or creates a new one.
+        Retrieves an existing conversation or creates a new one, optionally linked to a project.
         Returns the conversation_id.
         """
         ...

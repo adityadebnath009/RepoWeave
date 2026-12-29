@@ -5,12 +5,8 @@ from sqlalchemy import select
 from app.database import get_db_session
 from app.entities import Project, User
 from app.exceptions.user_not_found_error import UserNotFoundError
+from app.repositories.postgres_user import to_uuid
 from app.schemas import ProjectDTO
-
-
-def _to_uuid(val: str | uuid.UUID) -> uuid.UUID:
-    return uuid.UUID(val) if isinstance(val, str) else val
-
 
 
 class PostgresProjectRepository:
@@ -19,7 +15,7 @@ class PostgresProjectRepository:
         ) -> ProjectDTO:
             """Retrieves existing project by (user_id, root_path) or creates a new one."""
 
-            u_id = _to_uuid(user_id)
+            u_id = to_uuid(user_id)
 
             with get_db_session() as session:
                 user = session.get(User, u_id)
@@ -28,12 +24,22 @@ class PostgresProjectRepository:
                     raise UserNotFoundError(f"User {user_id} does not exists")
 
                 stmt = (
-                     select(Project).
-                     where(Project.root_path == root_path)
+                     select(Project)
+                     .where(Project.user_id == u_id, Project.root_path == root_path)
                 )
                 project = session.execute(stmt).scalars().first()
 
                 if not project:
+                    # Guard against uq_project_user_name collisions with a different root_path
+                    name_conflict = session.execute(
+                        select(Project).where(Project.user_id == u_id, Project.name == name)
+                    ).scalars().first()
+                    if name_conflict:
+                        raise ValueError(
+                            f"Project name '{name}' already exists for user '{user_id}' "
+                            f"with a different root_path ('{name_conflict.root_path}')."
+                        )
+
                     project = Project(
                         id=uuid.uuid7(),
                         user_id=u_id,
@@ -56,7 +62,7 @@ class PostgresProjectRepository:
             
     def get_project(self, project_id: str) -> ProjectDTO | None:
         """Retrieves a project by its primary key ID."""
-        p_id = _to_uuid(project_id)
+        p_id = to_uuid(project_id)
         with get_db_session() as session:
             project = session.get(Project, p_id)
             if not project:
@@ -75,7 +81,7 @@ class PostgresProjectRepository:
         
     def get_project_by_root_path(self, user_id: str, root_path: str) -> ProjectDTO | None:
         """Retrieves a project matching a user and local directory root path."""
-        u_id = _to_uuid(user_id)
+        u_id = to_uuid(user_id)
         with get_db_session() as session:
             stmt = (
                 select(Project).
@@ -98,5 +104,6 @@ class PostgresProjectRepository:
                 updated_at=project.updated_at,
 
             )
+
 
 

@@ -1,5 +1,5 @@
 import uuid
-from datetime import date, datetime
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 from sqlalchemy import (
@@ -7,7 +7,6 @@ from sqlalchemy import (
     ForeignKey,
     Integer,
     Text,
-    True_,
     UniqueConstraint,
     Uuid,
     func,

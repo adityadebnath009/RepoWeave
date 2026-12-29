@@ -10,7 +10,7 @@ class ProjectDTO(BaseModel):
     name:str = Field(description="Display or folder name of the Project")
     root_path : str = Field(description = "Absolute local file system directory path")
 
-    description:str | None = Field(default=None, description="Optional Projecyt Overview")
+    description:str | None = Field(default=None, description="Optional Project Overview")
     created_at : datetime | None = Field(default=None)
     updated_at: datetime | None = Field(default=None)
 

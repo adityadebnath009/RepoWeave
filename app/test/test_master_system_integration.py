@@ -45,9 +45,14 @@ def test_real_llm_master_integration():
     )
 
     user_id = str(uuid.uuid4())
-    project_id = str(uuid.uuid4())
     conversation_id = str(uuid.uuid4())
     user_repo.create_user(user_id=user_id)
+    project = proj_repo.get_or_create_project(
+        user_id=user_id,
+        name=f"master_integration_{user_id[:8]}",
+        root_path=f"/tmp/master_integration_{user_id[:8]}",
+    )
+    project_id = project.id
 
     scenarios = [
         "Hello! I'm building a new app and I want to implement a login system.",

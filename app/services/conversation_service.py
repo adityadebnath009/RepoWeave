@@ -1,16 +1,12 @@
-
-
 import logging
+import uuid
 from typing import Any
-
-from ollama import chat
-from tiktoken import get_encoding
 
 from app.config import settings
 from app.inference.base import InferenceClient
 from app.repositories import ConversationRepository
 from app.repositories.interfaces import ProjectRepository
-from app.schemas import ChatRequest, ChatResponse, memory
+from app.schemas import ChatRequest, ChatResponse
 from app.schemas.slice import VerticalSlice
 from app.schemas.summary import CompactionResult
 from app.services.compactor import Compactor
@@ -20,6 +16,14 @@ from app.services.memory_extractor import MemoryExtractor
 from app.services.memory_service import MemoryService
 
 logger = logging.getLogger(__name__)
+
+
+def _canonical_id(value: str) -> str:
+    """Normalizes UUID or string IDs (e.g. 'default_user') to match repository UUID5 mapping."""
+    try:
+        return str(uuid.UUID(value))
+    except ValueError:
+        return str(uuid.uuid5(uuid.NAMESPACE_DNS, value))
 class ConversationService:
     def __init__(
         self,
@@ -51,9 +55,19 @@ class ConversationService:
     def process_chat_request(self, chat_request: ChatRequest) -> ChatResponse:
         user_id = chat_request.user_id or "default_user"
         project_id = chat_request.project_id
+
+        # Validate project ownership if a project repository is configured
+        if project_id and self.project_repository:
+            project = self.project_repository.get_project(project_id)
+            if project and _canonical_id(project.user_id) != _canonical_id(user_id):
+                raise PermissionError(
+                    f"Project '{project_id}' does not belong to User '{user_id}'."
+                )
+
         conversation_id = self.conversation_repository.get_or_create_conversation(
             chat_request.conversation_id,
-            user_id
+            user_id,
+            project_id=project_id,
         )
 
         # ─── 0. INTERCEPT MANUAL /deconstruct SLASH COMMAND ───

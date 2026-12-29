@@ -1,4 +1,4 @@
-
+import logging
 import uuid
 from datetime import datetime, timezone
 
@@ -11,6 +11,7 @@ from app.entities.project_memory import ProjectMemory
 from app.entities.user import User
 from app.entities.user_memory import UserMemory
 from app.exceptions.user_not_found_error import UserNotFoundError
+from app.repositories.postgres_user import to_uuid
 from app.schemas.memory import (
      ExtractedMemoryPackage,
      MemoryItem,
@@ -18,9 +19,8 @@ from app.schemas.memory import (
      UserProfileDTO,
 )
 
+logger = logging.getLogger(__name__)
 
-def _to_uuid(val: str | uuid.UUID) -> uuid.UUID:
-     return uuid.UUID(val) if isinstance(val, str) else val
 
 def _normalize_key(text: str) -> str:
     """Normalizes keys/categories to uniform snake_case."""
@@ -30,7 +30,7 @@ def _deduplicate_items(items: list[MemoryItem]) -> list[MemoryItem]:
     """
     In-memory Python deduplication:
     1. Rejects blank keys or values.
-    2. Normalizes keys into snake_case.
+    2. Normalizes keys into snake_case without mutating caller-owned items.
     3. If the LLM produces duplicate keys, keeps the one with highest confidence.
     """
     clean_map: dict[str, MemoryItem] = {}
@@ -39,11 +39,16 @@ def _deduplicate_items(items: list[MemoryItem]) -> list[MemoryItem]:
         val = item.value.strip()
         if not norm_key or not val:
             continue
-        item.key = norm_key
-        item.category = _normalize_key(item.category)
+        normalized_item = item.model_copy(
+            update={
+                "key": norm_key,
+                "category": _normalize_key(item.category),
+                "value": val,
+            }
+        )
         existing = clean_map.get(norm_key)
-        if existing is None or item.confidence >= existing.confidence:
-            clean_map[norm_key] = item
+        if existing is None or normalized_item.confidence >= existing.confidence:
+            clean_map[norm_key] = normalized_item
     return list(clean_map.values())
 
 
@@ -54,8 +59,8 @@ class PostgresMemoryRepository:
             project_id: str | None,
             package: ExtractedMemoryPackage,
         ) -> tuple[int, int]:
-        u_id = _to_uuid(user_id)
-        p_id = _to_uuid(project_id) if project_id else None
+        u_id = to_uuid(user_id)
+        p_id = to_uuid(project_id) if project_id else None
         user_count = 0
         project_count = 0
         # 1. In-memory deduplication & normalization
@@ -96,7 +101,17 @@ class PostgresMemoryRepository:
             # 3. Atomic PostgreSQL UPSERT for Project Facts
             if p_id and deduped_project_facts:
                 project = session.get(Project, p_id)
-                if project:
+                if not project:
+                    logger.warning(
+                        "Skipping %d project memory facts: project '%s' does not exist.",
+                        len(deduped_project_facts),
+                        project_id,
+                    )
+                elif project.user_id != u_id:
+                    raise PermissionError(
+                        f"Project '{project_id}' does not belong to User '{user_id}'."
+                    )
+                else:
                     for item in deduped_project_facts:
                         stmt = (
                             pg_insert(ProjectMemory)
@@ -128,10 +143,10 @@ class PostgresMemoryRepository:
     
             
             
-    def get_user_profile(self, user_id: str) -> UserProfileDTO | None:
+    def get_user_profile(self, user_id: str) -> UserProfileDTO:
         """Retrieves all active memory items for a user."""
 
-        u_id = _to_uuid(user_id)
+        u_id = to_uuid(user_id)
 
         with get_db_session() as session:
             stmt  = (
@@ -157,7 +172,7 @@ class PostgresMemoryRepository:
         
     def get_project_memory(self, project_id: str) -> ProjectMemoryDTO | None:
         """Retrieves all active architecture memory items for a project."""
-        p_id = _to_uuid(project_id)
+        p_id = to_uuid(project_id)
 
         with get_db_session() as session:
             project = session.get(Project, p_id)
@@ -194,7 +209,7 @@ class PostgresMemoryRepository:
         
     def delete_user_memory(self, user_id: str, key: str) -> bool:
         """Deletes a specific user memory fact by key."""
-        u_id = _to_uuid(user_id)
+        u_id = to_uuid(user_id)
         norm_key = _normalize_key(key)
 
         with get_db_session() as session:
@@ -211,7 +226,7 @@ class PostgresMemoryRepository:
 
     def delete_project_memory(self, project_id: str, key: str) -> bool:
         """Deletes a specific project memory fact by key."""
-        p_id = _to_uuid(project_id)
+        p_id = to_uuid(project_id)
         norm_key = _normalize_key(key)
 
         with get_db_session() as session:

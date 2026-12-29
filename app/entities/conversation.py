@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, ForeignKey, Uuid, func
+from sqlalchemy import DateTime, ForeignKey, ForeignKeyConstraint, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.entities.base import Base
@@ -16,6 +16,14 @@ if TYPE_CHECKING:
 
 class Conversation(Base):
     __tablename__ = "conversations"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["project_id", "user_id"],
+            ["projects.id", "projects.user_id"],
+            name="fk_conversations_project_id_user_id_projects",
+            ondelete="SET NULL (project_id)",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         Uuid,
@@ -30,10 +38,9 @@ class Conversation(Base):
         index=True,
     )
     project_id: Mapped[uuid.UUID | None] = mapped_column(
-    Uuid,
-    ForeignKey("projects.id", ondelete="SET NULL"),
-    nullable=True,
-    index=True,
+        Uuid,
+        nullable=True,
+        index=True,
     )
 
     created_at: Mapped[datetime] = mapped_column(
@@ -66,8 +73,9 @@ class Conversation(Base):
         cascade="all, delete-orphan"
     )
     project: Mapped["Project | None"] = relationship(
-    "Project",
-    back_populates="conversations",
+        "Project",
+        back_populates="conversations",
+        overlaps="user,conversations",
     )
 
 

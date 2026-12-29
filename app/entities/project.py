@@ -20,8 +20,7 @@ class Project(Base):
 
     __table_args__= (
         UniqueConstraint("user_id", "name", name = "uq_project_user_name"),
-
-
+        UniqueConstraint("id", "user_id", name = "uq_project_id_user_id"),
     )
     id: Mapped[uuid.UUID] = mapped_column(
         Uuid,
@@ -65,6 +64,7 @@ class Project(Base):
     conversations: Mapped[list["Conversation"]] = relationship(
         "Conversation",
         back_populates="project",
+        overlaps="user,conversations",
     )
     memories: Mapped[list["ProjectMemory"]] = relationship(
         "ProjectMemory",

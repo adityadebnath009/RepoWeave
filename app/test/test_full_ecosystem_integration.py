@@ -44,9 +44,14 @@ def test_full_ecosystem_integrated_flow():
     )
 
     user_id = str(uuid.uuid4())
-    project_id = str(uuid.uuid4())
     conversation_id = str(uuid.uuid4())
     user_repo.create_user(user_id=user_id)
+    project = proj_repo.get_or_create_project(
+        user_id=user_id,
+        name=f"ecosystem_{user_id[:8]}",
+        root_path=f"/tmp/ecosystem_{user_id[:8]}",
+    )
+    project_id = project.id
 
     # --- TURN 1: Deconstruct a real repo ---
     print("\nTurn 1: Deconstructing real repo...")

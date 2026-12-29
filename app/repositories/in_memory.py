@@ -16,9 +16,21 @@ class InMemoryConversationRepository:
 
 
 
-    def get_or_create_conversation(self, conversation_id: str | None, user_id: str) -> str:
+    def get_or_create_conversation(
+        self,
+        conversation_id: str | None,
+        user_id: str,
+        project_id: str | None = None,
+    ) -> str:
 
         if conversation_id and conversation_id in self._conversations:
+            existing = self._conversations[conversation_id]
+            if existing["user_id"] != user_id:
+                raise PermissionError(
+                    f"Conversation {conversation_id} does not belong to User {user_id}"
+                )
+            if project_id is not None and existing.get("project_id") is None:
+                existing["project_id"] = project_id
             return conversation_id
 
 
@@ -26,6 +38,7 @@ class InMemoryConversationRepository:
 
         self._conversations[new_conversation_id] = {
             "user_id": user_id,
+            "project_id": project_id,
             "created_at": datetime.now(UTC)
         }
         self._summaries[new_conversation_id] = []

@@ -2,11 +2,10 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, String, Uuid, func
+from sqlalchemy import DateTime, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.entities.base import Base
-from app.entities.user_memory import UserMemory
 
 if TYPE_CHECKING:
     from app.entities.conversation import Conversation

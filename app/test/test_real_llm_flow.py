@@ -46,9 +46,14 @@ def test_real_llm_architectural_flow():
 
     # Setup IDs
     user_id = str(uuid.uuid4())
-    project_id = str(uuid.uuid4())
     conversation_id = str(uuid.uuid4())
     user_repo.create_user(user_id=user_id)
+    project = proj_repo.get_or_create_project(
+        user_id=user_id,
+        name=f"real_llm_flow_{user_id[:8]}",
+        root_path=f"/tmp/real_llm_flow_{user_id[:8]}",
+    )
+    project_id = project.id
 
     # Scenario: Designing a Feature a bit more naturally
     turns = [

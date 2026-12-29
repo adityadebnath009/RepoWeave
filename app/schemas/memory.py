@@ -1,10 +1,11 @@
-
 from xml.sax.saxutils import quoteattr
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class MemoryItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     category: str = Field(
         description="Grouping namespace, e.g., 'role', 'tech_stack', 'architecture', 'standards', 'constraints'"
     )
@@ -30,7 +31,7 @@ def _format_grouped_memories(memories: list[MemoryItem]) -> list[str]:
     lines: list[str] = []
 
     for category, items in grouped.items():
-        lines.append(f'###{category.replace('_',' ').title()}')
+        lines.append(f"### {category.replace('_', ' ').title()}")
         for item in items:
             lines.append(f"- **{item.key}**: {item.value}")
 

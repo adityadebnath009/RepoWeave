@@ -20,8 +20,6 @@ from app.entities.base import Base
 if TYPE_CHECKING:
     from app.entities.conversation import Conversation
 
-from app.entities.conversation import Conversation
-
 
 class Message(Base):
     __tablename__ = "messages"

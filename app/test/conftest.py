@@ -7,6 +7,7 @@ import pytest
 
 from app.repositories.postgres_user import PostgresUserRepository
 from app.repositories.postgres_conversation import PostgresConversationRepository
+from app.repositories.postgres_project import PostgresProjectRepository
 from app.services.user_service import UserService
 
 
@@ -28,5 +29,12 @@ def conv_id(user_id):
 
 @pytest.fixture
 def project_id(user_id):
-    """Provides a mock project ID."""
-    return str(uuid.uuid7())
+    """Provides a registered project in PostgreSQL owned by user_id."""
+    proj_repo = PostgresProjectRepository()
+    tag = uuid.uuid7().hex[:8]
+    project = proj_repo.get_or_create_project(
+        user_id=user_id,
+        name=f"test_project_{tag}",
+        root_path=f"/tmp/test_project_{tag}",
+    )
+    return project.id

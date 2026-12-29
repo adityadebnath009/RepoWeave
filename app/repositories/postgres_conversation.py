@@ -1,33 +1,16 @@
-
 import uuid
-from ast import stmt
-from datetime import UTC, datetime, timezone
 from typing import Any
 
 from sqlalchemy import func, select
 
 from app.database import get_db_session
-from app.entities import conversation
 from app.entities.conversation import Conversation
 from app.entities.conversation_summary import ConversationSummary
 from app.entities.message import Message
-from app.entities.user import User
+from app.entities.project import Project
 from app.exceptions.user_not_found_error import UserNotFoundError
-from app.repositories import ConversationRepository, UserRepository
-from app.repositories.postgres_user import PostgresUserRepository
-from app.schemas import summary
-
-
-def to_uuid(val: str | uuid.UUID | None) -> uuid.UUID:
-        if val is None:
-            return uuid.uuid7()
-
-        if(isinstance(val, uuid.UUID)):
-            return val
-        try:
-            return uuid.UUID(val)
-        except ValueError:
-            return uuid.uuid5(uuid.NAMESPACE_DNS, val)
+from app.repositories.interfaces import UserRepository
+from app.repositories.postgres_user import PostgresUserRepository, to_uuid
 
 
 
@@ -41,7 +24,12 @@ class PostgresConversationRepository:
 
     
 
-    def get_or_create_conversation(self, conversation_id: str | None, user_id: str) -> str:
+    def get_or_create_conversation(
+        self,
+        conversation_id: str | None,
+        user_id: str,
+        project_id: str | None = None,
+    ) -> str:
 
         if not self.user_repository.user_exists(user_id=user_id):
             raise UserNotFoundError(f"User '{user_id}' does not exists. Must be Registered ")
@@ -50,6 +38,16 @@ class PostgresConversationRepository:
         u_id = to_uuid(user_id)
 
         with get_db_session() as session:
+            resolved_project_id: uuid.UUID | None = None
+            if project_id:
+                p_id = to_uuid(project_id)
+                project = session.get(Project, p_id)
+                if project:
+                    if project.user_id != u_id:
+                        raise PermissionError(
+                            f"Project '{project_id}' does not belong to User '{user_id}'"
+                        )
+                    resolved_project_id = project.id
 
             if conversation_id:
                  
@@ -58,7 +56,8 @@ class PostgresConversationRepository:
                 if conv:
                     if conv.user_id!=u_id:
                         raise PermissionError(f"Conversationn {conversation_id} does not belong to User {user_id}")
-
+                    if conv.project_id is None and resolved_project_id is not None:
+                        conv.project_id = resolved_project_id
                 
                     return str(conv.id)
 
@@ -66,7 +65,7 @@ class PostgresConversationRepository:
                 c_id= uuid.uuid7()
 
 
-            conv  = Conversation(id=c_id, user_id= u_id)
+            conv  = Conversation(id=c_id, user_id=u_id, project_id=resolved_project_id)
             session.add(conv)
 
             return str(conv.id)

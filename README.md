@@ -1,134 +1,208 @@
 <div align="center">
-  <img src="assets/repoweave-logo.jpg" alt="RepoWeave Logo" width="420" />
+  <img src="assets/repoweave-logo.jpg" alt="RepoWeave Logo" width="380" />
   <h1>RepoWeave</h1>
   <p><strong>Learn a feature from any open-source Python repo. Weave it cleanly into your own.</strong></p>
   <p>
-    Built for Python backends. Powered by smart context engineering.<br />
-    No copy-pasting. No messy AI guesswork.
+    A local-first, terminal-native repository weaver for Python backends.<br />
+    Preview-first. Grounded in AST evidence. Powered by disciplined context engineering.
   </p>
   <p>
-    <img src="https://img.shields.io/badge/PYTHON-BACKEND%20ONLY-38BDF8?style=flat-square&logo=python&logoColor=white" alt="Python Backend" />
-    <img src="https://img.shields.io/badge/FOCUS-CONTEXT%20ENGINEERING-F97316?style=flat-square" alt="Context Engineering" />
+    <img src="https://img.shields.io/badge/VERSION-1.0.0-2EA44F?style=flat-square" alt="Version 1.0.0" />
+    <img src="https://img.shields.io/badge/PYTHON-3.12%2B%20BACKEND-38BDF8?style=flat-square&logo=python&logoColor=white" alt="Python 3.12+ Backend" />
+    <img src="https://img.shields.io/badge/FOCUS-CONTEXT%20ENGINEERING-D86744?style=flat-square" alt="Context Engineering" />
     <img src="https://img.shields.io/badge/LOCAL--FIRST-OLLAMA-6E56CF?style=flat-square" alt="Local-First Ollama" />
-    <img src="https://img.shields.io/badge/TESTS-475%20OFFLINE%20PASSED-2EA44F?style=flat-square" alt="475 Offline Tests Passed" />
-    <img src="https://img.shields.io/badge/STATUS-IN%20PROGRESS-EAB308?style=flat-square" alt="In Progress" />
+    <img src="https://img.shields.io/badge/SAFETY-PREVIEW--FIRST-00D4FF?style=flat-square" alt="Preview-First Safety" />
   </p>
   <p>
-    <a href="#whats-the-problem">The Problem</a> &middot;
-    <a href="#inspired-by-rea--aider">Inspiration</a> &middot;
-    <a href="#the-solution">The Solution</a> &middot;
-    <a href="#context-engineering-the-core">Context Engineering</a> &middot;
-    <a href="#overview">Overview</a> &middot;
-    <a href="#how-you-will-use-it-in-progress--tentative">CLI (Tentative)</a>
+    <a href="#the-problem">The Problem</a> &middot;
+    <a href="#how-it-works">How It Works</a> &middot;
+    <a href="#context-engineering">Context Engineering</a> &middot;
+    <a href="#quick-start">Quick Start</a> &middot;
+    <a href="#commands">Commands</a> &middot;
+    <a href="#v2-roadmap">v2 Roadmap</a>
   </p>
 </div>
 
----
-
-## What's the Problem
-
-When developers want to build a solid backend feature — like login, retries, or background queues — they usually look at how a great open-source project already built it.
-
-Doing that manually is slow and painful:
-- You dig through dozens of files just to understand **one feature**.
-- Most of the code is tangled up with the other project's framework and old baggage.
-- Most AI chat tools just grab random code chunks and spit out **generic snippets** that don't match how *your* project is structured.
-
-So you end up spending days untangling code and rewriting it by hand anyway.
+<p align="center">
+  <img src="assets/repoweave-cli-demo.jpg" alt="RepoWeave v1.0.0 Terminal CLI" width="760" />
+</p>
 
 ---
 
-## Inspired by REA & Aider
+## The Problem
 
-RepoWeave borrows the best ideas from two standout open-source projects:
+When engineers build production backend features — auth flows, retry policies, background queues — they study how battle-tested open-source projects solved them.
 
-| Project | What Inspired RepoWeave |
-| :--- | :--- |
-| **[REA (`morluto/rea`)](https://github.com/morluto/rea)** | **Evidence-first reverse engineering.** Don't guess what code does — inspect it locally, trace real relationships, and hand the AI concrete proof instead of vague text. |
-| **[Aider (`Aider-AI/aider`)](https://github.com/Aider-AI/aider)** | **Safe, terminal-first coding.** Work right inside your project, make small targeted edits on a safe Git branch, keep your unrelated work untouched, and let you undo cleanly anytime. |
-
-In short: **REA** inspired how RepoWeave *understands* code. **Aider** inspired how RepoWeave *edits* your project safely.
+Doing that manually is slow and frustrating:
+- You dig through dozens of files just to untangle **one feature**.
+- Business logic is buried inside framework boilerplate and legacy baggage.
+- Most "chat with your repo" tools chunk text with naive RAG and spit out **generic snippets** that ignore how *your* codebase is structured.
 
 ---
 
 ## The Solution
 
-Instead of copy-pasting files from another repo, RepoWeave **translates the idea** of a feature into code that fits *your* project:
+Instead of copy-pasting files from another repo, **RepoWeave** extracts a feature's vertical slice, learns your target backend's real structure, and generates **native, syntax-checked Python code + guided `SEARCH / REPLACE` edits** right inside your terminal — **without ever modifying your target repository**.
 
 ```text
-Reference Feature Logic  +  Your Project's Structure  =  Clean Native Code
+Reference Feature Logic  +  Your Backend's Real Structure  =  Native Code & Guided Edits (Preview-First)
 ```
 
-1. **Pull out only what matters:** Finds the starting point of a feature (like `/login`) and follows its connections to collect only the code tied to it.
-2. **Understand your project first:** Scans your codebase's real files, classes, packages, and naming habits — then double-checks every AI claim against your real code so it doesn't make things up.
-3. **Strip away framework noise:** Rewrites the extracted feature into a simple blueprint: inputs, outputs, steps, and rules.
-4. **Build a clear plan:** Tells you what to **reuse**, **extend**, **adapt**, or **create** so the feature fits naturally into your backend.
+### Inspired by REA & Aider
+
+| Project | What Inspired RepoWeave |
+| :--- | :--- |
+| **[REA (`morluto/rea`)](https://github.com/morluto/rea)** | **Evidence-first reverse engineering.** Inspect code deterministically, trace real AST relationships, and validate AI claims against concrete proof. |
+| **[Aider (`Aider-AI/aider`)](https://github.com/Aider-AI/aider)** | **Terminal-first developer workflow.** Clear `SEARCH / REPLACE` edit blocks, lightweight local execution, and developer control over every change. |
 
 ---
 
-## Context Engineering (The Core)
+## How It Works
 
-> **This is the most important part of RepoWeave.**
-
-Giving an AI *more* code doesn't make it smarter — it makes it **confused**. When prompts get huge and noisy, models forget early instructions, blend old and new facts together, and start hallucinating. Worse, if bad answers get saved to memory, they poison future sessions too.
-
-RepoWeave solves this by carefully managing **every single token** the AI sees:
-
-```text
-What goes into the AI on each turn (strictly budgeted):
-┌──────────────────────────────────────────────────────────┐
-│ 1. Role & Rules          (always kept)                   │
-│ 2. Your Preferences      (saved across chats, capped)    │
-│ 3. Your Project Facts    (saved across chats, capped)    │
-│ 4. Active Code Slice     (only the feature you picked)   │
-│ 5. Rolling Summary       (compressed older turns)        │
-│ 6. Recent Messages       (newest question always kept)   │
-└──────────────────────────────────────────────────────────┘
-```
-
-In plain English, here is what RepoWeave does behind the scenes:
-- **Never overflows the window:** Measures token usage before every call and protects your latest message so it never gets cut off.
-- **Compresses before things get messy:** When a chat hits **80%** of its budget (or when you run `/compact`), older messages get folded into a short, structured note (goal, decisions, rules, files, tasks) — instead of a rambling paragraph.
-- **Never summarizes the same turn twice:** A simple marker (*watermark*) tracks the last summarized message, so old raw messages are never re-read and your newest unanswered question stays untouched.
-- **Remembers what matters across chats:** Separates lasting preferences (how you like to work) and lasting project rules (your database, architecture, patterns) from small talk and one-off bugs.
-- **Checks code before trusting the AI:** Code structure, connections, and validation are handled deterministically in Python first — the AI only fills in the reasoning.
-
----
-
-## Overview
+RepoWeave uses a **hybrid architecture**: a deterministic workflow for known steps, paired with **two small, bounded agent loops** only where iteration or on-demand lookup genuinely helps.
 
 ```mermaid
 flowchart LR
-    A["Reference Repo + Feature"] --> B["Slice Only Relevant Code"]
-    B --> C["Simple Blueprint & Logic"]
-    D["Your Target Backend"] --> E["Scan & Verify Real Structure"]
-    C --> F["Adaptation Plan (Reuse / Extend / Create)"]
-    E --> F
-    G["Context & Memory Engine"] -. "keeps prompts small & focused" .-> F
-    F -. "in progress" .-> H["Write Code on Safe Branch"]
-    H -. "in progress" .-> I["Test & Self-Fix Loop"]
+    subgraph Workflow["Deterministic Pipeline"]
+        SRC["Local Reference Repo"] --> S["Slice & Mermaid Blueprint"]
+        TGT["Target Python Backend"] --> P["Index · Profile · Validate"]
+        S --> IR["IR Extraction"]
+        P --> PL["Adaptation Plan\n(REUSE / EXTEND / ADAPT / CREATE)"]
+        IR --> PL
+    end
+
+    subgraph Loop1["Agent Loop #1 (LangGraph StateGraph)"]
+        PL --> SC["Scaffold Native Code\n& Proposed SEARCH/REPLACE"]
+        SC --> V["Static Verify\ncompile() + AST Import Check"]
+        V -- "fail (retry < 3)" --> SC
+    end
+
+    V -- "pass / done" --> OUT["Terminal Preview +\n.md Artifacts + Optional /export"]
+    OUT -. "Agent Loop #2\nread_artifact · search_codebase" .-> CHAT["Interactive Follow-Up Chat"]
 ```
 
-*Solid lines are built today. Dotted lines are the next step to complete the first full release.*
+- **Deterministic Pipeline:** AST slicing (`app/slicing/`), target indexing + hallucination validation (`app/transposition/target_indexer.py`, `target_architect.py`, `profile_validator.py`), IR distillation (`ir_extractor.py`), and adaptation planning (`planner.py`).
+- **Agent Loop #1 — Static Self-Repair (`app/transposition/pipeline.py`):** Compiled LangGraph `StateGraph` loops `scaffold ↔ verify` up to 3 times. `verifier.py` runs `ast.parse()`, `compile()`, and external import checks against target/planned dependencies, feeding exact errors back so `scaffolder.py` regenerates **only the failed files**.
+- **Agent Loop #2 — Read-Only Chat Tools (`app/services/chat_tools.py`):** Follow-up chat binds two strictly read-only, conversation-scoped tools — `read_artifact(name, query)` and `search_codebase(query)` — capped at 3 rounds with graceful plain-text fallback for small local models.
 
 ---
 
-## How You Will Use It *(In Progress / Tentative)*
+## Context Engineering
 
-The goal is a simple, terminal-first CLI you run right inside your backend project — no dashboards or complicated setup.
+> **More code does not make a model smarter — it makes it confused.**
 
-```bash
-# 1. Weave a feature from a reference repo into your project
-repoweave transpose <source-repo> --feature "/login" --target .
+RepoWeave budgets every token sent to the LLM so local 7B models stay fast, grounded, and accurate:
 
-# 2. If you don't like the result, undo it cleanly in one step
-repoweave undo
+```text
+Prompt Assembly (strictly budgeted):
+┌──────────────────────────────────────────────────────────┐
+│ 1. Role & Rules           (always kept)                  │
+│ 2. User Preferences       (cross-session, capped)        │
+│ 3. Project Facts          (cross-session, capped)        │
+│ 4. Active Feature Slice   (compact summary + disk path)  │
+│ 5. Rolling Summary        (watermarked older turns)      │
+│ 6. Recent Messages        (newest question protected)    │
+└──────────────────────────────────────────────────────────┘
 ```
 
-What the planned flow will look like:
-1. Pick a reference Python repo (local folder or public GitHub repo) and name the feature you want.
-2. RepoWeave extracts the feature, shows you the **blueprint** and **adaptation plan** before making changes.
-3. It writes the adapted files onto a separate Git branch so your existing work stays completely safe.
-4. It runs a quick syntax check and smoke test — and tries to fix small errors automatically before handing the branch back to you to review or undo.
+- **Zero-overflow budgeting:** Measures tokens before every call and protects the active user turn.
+- **80% auto-compaction & watermarking:** Compresses older turns into a structured operational ledger (never re-summarizing the same message twice).
+- **Disk-offloaded artifacts (`~/.repoweave/artifacts/<session_id>/`):** Writes full `blueprint.md`, `adaptation_plan.md`, `transposition.md`, and `slice.json` outside the prompt window. Sessions survive CLI restarts by reloading `slice.json`, and the LLM fetches details on demand via `read_artifact`.
+- **Cross-session hierarchical memory:** Separates durable user preferences and project conventions from ephemeral chat noise.
 
-> **Note:** The CLI commands above are **tentative and still in progress**. The underlying slicing, context engineering, memory, target scanning, logic extraction, and planning engines are already built and verified against real open-source Python codebases (including FastAPI, HTTPX, Starlette, Tenacity, RQ, and Celery — with **475 offline tests passing**).
+---
+
+## Quick Start
+
+### 1. Install Dependencies
+```bash
+git clone https://github.com/adityadebnath009/RepoWeave.git
+cd RepoWeave
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+pip install rich
+```
+
+*(Optional)* Install as a console command:
+```bash
+pip install -e .
+repoweave
+```
+
+### 2. Configure Your Model (Local-First Default: Ollama)
+Start Ollama with `qwen2.5:7b` (no API key needed), or configure `.env`:
+
+```env
+LLM_PROVIDER=ollama          # ollama | openai | gemini | groq
+MODEL=qwen2.5:7b
+OLLAMA_BASE_URL=http://127.0.0.1:11434/v1
+# Optional cloud providers (install matching langchain-<provider> package):
+# OPENAI_API_KEY=...
+# GEMINI_API_KEY=...
+# GROQ_API_KEY=...
+```
+
+### 3. Launch RepoWeave
+```bash
+python -m app.cli
+```
+
+Useful flags:
+- `--conversation-id <id>` — resume a previous session (reloads `slice.json` from disk).
+- `--artifacts-dir <path>` — override `~/.repoweave/artifacts/`.
+- `--verbose` — print structured JSON logs to `stderr` instead of `~/.repoweave/logs/repoweave.log`.
+
+---
+
+## Commands
+
+Press **`Tab`** to autocomplete slash commands and local folder paths.
+
+| Command | Description |
+| :--- | :--- |
+| `/deconstruct <repo> <query>` | Extract vertical slice, Mermaid flowchart, `blueprint.md`, and `slice.json` |
+| `/transpose <target_repo>` | Run Phase 7A–7D LangGraph pipeline (plan, synthesize, verify & repair) and preview results |
+| `/export <output_dir>` | Write `CREATE`/`ADAPT` modules, generated smoke test, and `APPLY_GUIDE.md` to an isolated folder |
+| `/artifacts` | List all saved `.md` / `.json` artifacts for the current session |
+| `/compact` | Manually compress older conversation turns into a versioned summary |
+| `/help` | Show available commands |
+| `/exit` \| `/quit` | Quit RepoWeave |
+
+### Safety Guarantees
+- **Read-only source & target repos:** RepoWeave never modifies your reference or target codebase.
+- **Guided edits only:** `EXTEND` changes are displayed as copy-ready proposed `SEARCH / REPLACE` blocks for human review.
+- **Export isolation:** `/export` refuses to write inside `target_repo` and blocks path-traversal entries.
+- **Clean terminal UI:** Structured JSON logs route to `~/.repoweave/logs/repoweave.log` by default so the Rich spinner stays spotless.
+
+---
+
+## Testing
+
+All core pipelines, slicing, verification, LangGraph self-repair, artifact storage, read-only tools, exporter safety, and CLI flows have offline tests (mocked LLM — no network or GPU required):
+
+```bash
+# Run the new v1 transposition, artifact, tool, exporter & CLI suite (30 tests)
+python -m pytest app/test/test_scaffolder.py app/test/test_exporter.py app/test/test_cli_e2e.py -v
+```
+
+*(Repo-wide suite also includes AST slicing, call-graph, blueprint, target indexing/validation, IR extraction, adaptation planning, and real-repo fixture tests — with **733+** offline tests passing in addition to the 30 new v1 tests.)*
+
+---
+
+## v2 Roadmap
+
+Intentionally scoped out of v1 to keep the release clean, reliable, and safe:
+
+- Interactive `/provider` command with hidden `getpass` API key setup and `0o600` local config (`~/.repoweave/config.json`).
+- Zero-Git remote GitHub URL ingestion (`/deconstruct https://github.com/owner/repo <query>`) via capped `codeload.github.com` tarball streaming.
+- Automated in-place `SEARCH / REPLACE` file patching, isolated Git branch creation, and atomic `/undo`.
+- Scratch Git worktree execution for running generated `pytest` smoke tests and target regression suites.
+- Advanced context engineering (dynamic/elastic memory budgeting, hierarchical chapter-tree summaries, temporal memory decay).
+- Optional local web visualizer (`--ui`).
+
+---
+
+<p align="center">
+  Made by <strong>adityadebnath009</strong>
+</p>

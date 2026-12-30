@@ -1,5 +1,7 @@
 import logging
+import shlex
 import uuid
+from collections.abc import Callable
 from typing import Any
 
 from app.config import settings
@@ -9,11 +11,21 @@ from app.repositories.interfaces import ProjectRepository
 from app.schemas import ChatRequest, ChatResponse
 from app.schemas.slice import VerticalSlice
 from app.schemas.summary import CompactionResult
+from app.schemas.transposition import TranspositionResult
+from app.services.artifact_store import READABLE_MD_ARTIFACTS, ArtifactStore
+from app.services.chat_tools import build_chat_tools
 from app.services.compactor import Compactor
 from app.services.context_manager import ContextManager
 from app.services.deconstructor_service import FeatureDeconstructorService
 from app.services.memory_extractor import MemoryExtractor
 from app.services.memory_service import MemoryService
+from app.transposition.exporter import (
+    export_bundle,
+    format_adaptation_plan_md,
+    format_transposition_md,
+    render_terminal_preview,
+)
+from app.transposition.pipeline import run_transposition
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +47,10 @@ class ConversationService:
         memory_extractor: MemoryExtractor | None = None,
         project_repository: ProjectRepository | None = None,
         deconstructor_service: FeatureDeconstructorService | None = None,
-        auto_compact_threshold: float | None = None
+        auto_compact_threshold: float | None = None,
+        artifact_store: ArtifactStore | None = None,
+        transposition_runner: Callable[[VerticalSlice, str], TranspositionResult] | None = None,
+        enable_tools: bool = True,
     ):
         self.conversation_repository = conversation_repository
         self.inference_client = inference_client
@@ -47,8 +62,12 @@ class ConversationService:
         self.deconstructor_service = deconstructor_service or FeatureDeconstructorService()
         self.auto_compact_threshold =(auto_compact_threshold 
                                       if auto_compact_threshold is not None else  settings.auto_compact_threshold)
-        # In-memory session cache: conversation_id -> (VerticalSlice, codebase_context_str)
+        self.artifact_store = artifact_store or ArtifactStore()
+        self.transposition_runner = transposition_runner or run_transposition
+        self.enable_tools = enable_tools
+        # In-memory session caches (backed by disk-offloaded ArtifactStore)
         self._active_slices: dict[str, tuple[VerticalSlice, str]] = {}
+        self._active_transpositions: dict[str, TranspositionResult] = {}
 
 
 
@@ -70,12 +89,23 @@ class ConversationService:
             project_id=project_id,
         )
 
-        # ─── 0. INTERCEPT MANUAL /deconstruct SLASH COMMAND ───
+        # ─── 0. INTERCEPT MANUAL /deconstruct, /transpose, /export SLASH COMMANDS ───
         trimmed_msg = chat_request.message.strip()
-        if trimmed_msg.lower().startswith("/deconstruct"):
+        lower_msg = trimmed_msg.lower()
+        if lower_msg.startswith("/deconstruct"):
             return self._handle_deconstruct_command(
                 conversation_id=conversation_id,
                 user_id=user_id,
+                command_text=trimmed_msg,
+            )
+        if lower_msg.startswith("/transpose"):
+            return self._handle_transpose_command(
+                conversation_id=conversation_id,
+                command_text=trimmed_msg,
+            )
+        if lower_msg.startswith("/export"):
+            return self._handle_export_command(
+                conversation_id=conversation_id,
                 command_text=trimmed_msg,
             )
 
@@ -133,6 +163,11 @@ class ConversationService:
 
         # ─── 5b. RETRIEVE ACTIVE CODEBASE / VERTICAL SLICE CONTEXT ───
         active_slice_info = self._active_slices.get(conversation_id)
+        if active_slice_info is None:
+            reloaded = self._load_persisted_slice(conversation_id)
+            if reloaded is not None:
+                active_slice_info = reloaded
+                self._active_slices[conversation_id] = reloaded
         codebase_context = active_slice_info[1] if active_slice_info else None
         extracted_slice = active_slice_info[0] if active_slice_info else None
 
@@ -197,8 +232,29 @@ class ConversationService:
                 codebase_context=codebase_context,
             )
 
-        # ─── 8. GENERATE INFERENCE RESPONSE ───
-        assistant_reply = self.inference_client.generate(messages=context_package.messages)
+        # ─── 8. GENERATE INFERENCE RESPONSE (WITH OPTIONAL READ-ONLY TOOLS) ───
+        has_artifacts = any(
+            name in READABLE_MD_ARTIFACTS
+            for name in self.artifact_store.list_artifacts(conversation_id)
+        )
+        use_tools = (
+            self.enable_tools
+            and hasattr(self.inference_client, "generate_with_tools")
+            and (extracted_slice is not None or has_artifacts)
+        )
+        if use_tools:
+            tools = build_chat_tools(
+                conversation_id=conversation_id,
+                artifact_store=self.artifact_store,
+                get_active_slice=lambda: self._get_active_slice(conversation_id),
+            )
+            assistant_reply = self.inference_client.generate_with_tools(
+                messages=context_package.messages,
+                tools=tools,
+                max_rounds=3,
+            )
+        else:
+            assistant_reply = self.inference_client.generate(messages=context_package.messages)
         self.conversation_repository.append_message(
             conversation_id=conversation_id,
             role="assistant",
@@ -340,7 +396,188 @@ class ConversationService:
             )
 
         self._active_slices[conversation_id] = (vslice, formatted_context)
+        try:
+            bp_path = self.artifact_store.save_artifact(conversation_id, "blueprint", blueprint_md)
+            self.artifact_store.save_artifact(
+                conversation_id,
+                "slice",
+                vslice.model_dump_json(indent=2),
+            )
+            formatted_context = (
+                f"{formatted_context}\n\n"
+                f"> Disk artifact saved: `{bp_path}` "
+                f"(use `read_artifact('blueprint', query=...)` or `search_codebase(query)` for details)."
+            )
+            self._active_slices[conversation_id] = (vslice, formatted_context)
+        except OSError as exc:
+            logger.warning("Failed to persist slice artifacts for '%s': %s", conversation_id, exc)
         return vslice, blueprint_md
+
+    def _get_active_slice(self, conversation_id: str) -> VerticalSlice | None:
+        info = self._active_slices.get(conversation_id)
+        if info is not None:
+            return info[0]
+        reloaded = self._load_persisted_slice(conversation_id)
+        if reloaded is not None:
+            self._active_slices[conversation_id] = reloaded
+            return reloaded[0]
+        return None
+
+    def _load_persisted_slice(self, conversation_id: str) -> tuple[VerticalSlice, str] | None:
+        raw = self.artifact_store.read_artifact(conversation_id, "slice")
+        if not raw:
+            return None
+        try:
+            vslice = VerticalSlice.model_validate_json(raw)
+        except Exception as exc:
+            logger.warning("Failed to reload persisted slice for '%s': %s", conversation_id, exc)
+            return None
+        bp_path = self.artifact_store.get_artifact_path(conversation_id, "blueprint")
+        compact_ctx = (
+            f"### [ACTIVE CODEBASE FEATURE SLICE: {vslice.feature_name}]\n"
+            f"{vslice.to_context_summary()}\n\n"
+            f"> Reloaded from disk artifact: `{bp_path}` "
+            f"(use `read_artifact('blueprint', query=...)` or `search_codebase(query)` for details)."
+        )
+        return vslice, compact_ctx
+
+    def _handle_transpose_command(
+        self,
+        conversation_id: str,
+        command_text: str,
+    ) -> ChatResponse:
+        """
+        User-initiated /transpose slash command.
+        Format: `/transpose <target_repo_path>`
+        """
+        try:
+            parts = shlex.split(command_text)
+        except ValueError as exc:
+            return ChatResponse(
+                conversation_id=conversation_id,
+                message=f"Invalid command syntax: {exc}\nUsage: `/transpose <target_repo_path>`",
+                model="transposer",
+            )
+
+        if len(parts) < 2:
+            return ChatResponse(
+                conversation_id=conversation_id,
+                message="Usage: `/transpose <target_repo_path>`\nExample: `/transpose /path/to/my_backend`",
+                model="transposer",
+            )
+
+        target_repo_path = parts[1]
+        vslice = self._get_active_slice(conversation_id)
+        if vslice is None:
+            return ChatResponse(
+                conversation_id=conversation_id,
+                message="No active feature slice loaded yet. Run `/deconstruct <source_repo> <feature_query>` first.",
+                model="transposer",
+            )
+
+        try:
+            result = self.transposition_runner(vslice, target_repo_path)
+            plan_md = format_adaptation_plan_md(result.plan)
+            trans_md = format_transposition_md(result)
+
+            artifact_paths = dict(self.artifact_store.list_artifacts(conversation_id))
+            try:
+                plan_path = self.artifact_store.save_artifact(conversation_id, "adaptation_plan", plan_md)
+                trans_path = self.artifact_store.save_artifact(conversation_id, "transposition", trans_md)
+                artifact_paths["adaptation_plan"] = str(plan_path)
+                artifact_paths["transposition"] = str(trans_path)
+            except OSError as exc:
+                logger.warning("Failed to persist transposition artifacts for '%s': %s", conversation_id, exc)
+
+            result = result.model_copy(update={"artifact_paths": artifact_paths})
+            self._active_transpositions[conversation_id] = result
+
+            preview_msg = render_terminal_preview(result)
+            self.conversation_repository.append_message(
+                conversation_id=conversation_id,
+                role="user",
+                content=command_text,
+            )
+            self.conversation_repository.append_message(
+                conversation_id=conversation_id,
+                role="assistant",
+                content=preview_msg,
+            )
+            return ChatResponse(
+                conversation_id=conversation_id,
+                message=preview_msg,
+                model="transposer",
+                extracted_slice=vslice,
+            )
+        except Exception as exc:
+            return ChatResponse(
+                conversation_id=conversation_id,
+                message=f"Transposition failed: {exc}",
+                model="transposer",
+            )
+
+    def _handle_export_command(
+        self,
+        conversation_id: str,
+        command_text: str,
+    ) -> ChatResponse:
+        """
+        User-initiated /export slash command.
+        Format: `/export <output_dir>`
+        """
+        try:
+            parts = shlex.split(command_text)
+        except ValueError as exc:
+            return ChatResponse(
+                conversation_id=conversation_id,
+                message=f"Invalid command syntax: {exc}\nUsage: `/export <output_dir>`",
+                model="exporter",
+            )
+
+        if len(parts) < 2:
+            return ChatResponse(
+                conversation_id=conversation_id,
+                message="Usage: `/export <output_dir>`\nExample: `/export ./repoweave_out/retry_policy`",
+                model="exporter",
+            )
+
+        result = self._active_transpositions.get(conversation_id)
+        if result is None:
+            return ChatResponse(
+                conversation_id=conversation_id,
+                message="No transposition result available yet. Run `/transpose <target_repo_path>` first.",
+                model="exporter",
+            )
+
+        export_dir = parts[1]
+        try:
+            written = export_bundle(result, export_dir)
+            lines = [
+                f"Exported {len(written)} file(s) to `{export_dir}` (target repository untouched):",
+                *[f"- `{p}`" for p in written],
+            ]
+            msg = "\n".join(lines)
+            self.conversation_repository.append_message(
+                conversation_id=conversation_id,
+                role="user",
+                content=command_text,
+            )
+            self.conversation_repository.append_message(
+                conversation_id=conversation_id,
+                role="assistant",
+                content=msg,
+            )
+            return ChatResponse(
+                conversation_id=conversation_id,
+                message=msg,
+                model="exporter",
+            )
+        except Exception as exc:
+            return ChatResponse(
+                conversation_id=conversation_id,
+                message=f"Export failed: {exc}",
+                model="exporter",
+            )
 
     def _handle_compact_command(
         self,

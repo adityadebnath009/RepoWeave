@@ -109,8 +109,8 @@ def build_chat_tools(
             return f"No symbols matched '{query}' in active slice '{vslice.feature_name}'."
 
         lines = [
-            f"Found {len(matches)} match(es) in '{vslice.feature_name}' "
-            f"(showing up to {MAX_SEARCH_HITS}):"
+            (f"Found {len(matches)} match(es) in '{vslice.feature_name}' "
+            f"(showing up to {MAX_SEARCH_HITS}):")
         ]
         for sym in matches[:MAX_SEARCH_HITS]:
             first_doc = (sym.docstring or "").strip().splitlines()[0] if sym.docstring else "-"

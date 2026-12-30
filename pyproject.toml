@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "repoweave"
+version = "1.0.0"
+description = "Local-first terminal feature reverse-engineering and transposition engine for Python backends."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "rich>=13.7",
+]
+
+[project.scripts]
+repoweave = "app.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+exclude = ["app.test*"]

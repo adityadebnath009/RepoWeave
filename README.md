@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="assets/repoweave-logo.png" alt="RepoWeave Logo" width="420" />
+  <img src="assets/repoweave-logo.jpg" alt="RepoWeave Logo" width="420" />
   <h1>RepoWeave</h1>
   <p><strong>Learn a feature from any open-source Python repo. Weave it cleanly into your own.</strong></p>
   <p>

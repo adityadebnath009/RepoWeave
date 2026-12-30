@@ -150,6 +150,21 @@ class ScaffoldedFile(BaseModel):
     content: str
     layer: TargetLayer
     description: str
+    action: ComponentAction = ComponentAction.CREATE
+    search_replace_block: str | None = Field(
+        default=None,
+        description="Proposed copy-ready SEARCH/REPLACE block for EXTEND actions (never auto-applied in v1).",
+    )
+    instructions: str | None = Field(
+        default=None,
+        description="Human-readable integration steps for EXTEND or REUSE actions.",
+    )
+    syntax_valid: bool = True
+    syntax_error: str | None = None
+    unverified_imports: list[str] = Field(
+        default_factory=list,
+        description="External imports not found in declared or planned target dependencies.",
+    )
 
 
 class TranspositionResult(BaseModel):
@@ -160,6 +175,12 @@ class TranspositionResult(BaseModel):
     ir: FrameworkAgnosticIR
     audit_passed: bool = False
     audit_feedback: str | None = None
+    artifact_paths: dict[str, str] = Field(
+        default_factory=dict,
+        description="Disk-offloaded artifact label -> file path (e.g. blueprint, adaptation_plan, transposition).",
+    )
+
+
 class EvidenceReference(BaseModel):
     """An empirical observation backed by exact AST, symbol, or manifest evidence."""
     file_path: str = Field(description="Relative path of file containing the evidence")

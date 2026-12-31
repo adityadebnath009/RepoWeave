@@ -53,7 +53,7 @@ BRAND_CYAN = "#00D4FF"
 BRAND_MUTED = "grey62"
 
 HELP_ROWS: list[tuple[str, str]] = [
-    ("/deconstruct <repo> <query>", "Extract vertical slice & Mermaid blueprint"),
+    ("/deconstruct <repo|url> <query>", "Extract slice & blueprint (local or GitHub URL)"),
     ("/transpose <target_repo>", "Plan, synthesize, verify & repair (LangGraph)"),
     ("/export <output_dir>", "Save CREATE/ADAPT files + APPLY_GUIDE.md"),
     ("/artifacts", "Show saved .md / .json session artifacts"),

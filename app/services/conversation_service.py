@@ -4,6 +4,8 @@ import uuid
 from collections.abc import Callable
 from typing import Any
 
+from pathlib import Path
+
 from app.config import settings
 from app.inference.base import InferenceClient
 from app.repositories import ConversationRepository
@@ -17,6 +19,7 @@ from app.services.chat_tools import build_chat_tools
 from app.services.compactor import Compactor
 from app.services.context_manager import ContextManager
 from app.services.deconstructor_service import FeatureDeconstructorService
+from app.services.github_source import fetch_github_repo, parse_github_url
 from app.services.memory_extractor import MemoryExtractor
 from app.services.memory_service import MemoryService
 from app.transposition.exporter import (
@@ -51,6 +54,7 @@ class ConversationService:
         artifact_store: ArtifactStore | None = None,
         transposition_runner: Callable[[VerticalSlice, str], TranspositionResult] | None = None,
         enable_tools: bool = True,
+        source_fetcher: Callable[[str], Path] | None = None,
     ):
         self.conversation_repository = conversation_repository
         self.inference_client = inference_client
@@ -65,6 +69,7 @@ class ConversationService:
         self.artifact_store = artifact_store or ArtifactStore()
         self.transposition_runner = transposition_runner or run_transposition
         self.enable_tools = enable_tools
+        self.source_fetcher = source_fetcher or fetch_github_repo
         # In-memory session caches (backed by disk-offloaded ArtifactStore)
         self._active_slices: dict[str, tuple[VerticalSlice, str]] = {}
         self._active_transpositions: dict[str, TranspositionResult] = {}
@@ -284,11 +289,24 @@ class ConversationService:
         Format: `/deconstruct <repo_path> [feature_query]`
         Example: `/deconstruct scratch/realworld_fastapi /login`
         """
-        parts = command_text.split(maxsplit=2)
+        try:
+            parts = shlex.split(command_text)
+        except ValueError as exc:
+            return ChatResponse(
+                conversation_id=conversation_id,
+                message=(
+                    f"Invalid command syntax: {exc}\n"
+                    "Usage: `/deconstruct <repo_path_or_github_url> [feature_query]`"
+                ),
+                model="deconstructor",
+                prompt_tokens=0,
+                completion_tokens=0,
+            )
+
         if len(parts) < 2:
             help_msg = (
-                "Usage: `/deconstruct <repo_path> [feature_query]`\n"
-                "Example: `/deconstruct scratch/realworld_fastapi /login`"
+                "Usage: `/deconstruct <repo_path_or_github_url> [feature_query]`\n"
+                "Example: `/deconstruct https://github.com/jd/tenacity retry`"
             )
             return ChatResponse(
                 conversation_id=conversation_id,
@@ -299,7 +317,7 @@ class ConversationService:
             )
 
         repo_path = parts[1]
-        feature_query = parts[2] if len(parts) > 2 else "Core Feature"
+        feature_query = " ".join(parts[2:]) if len(parts) > 2 else "Core Feature"
 
         try:
             vslice, _ = self._deconstruct_and_store(
@@ -359,8 +377,12 @@ class ConversationService:
         Executes feature deconstruction and caches the resulting vertical slice
         and token-budget-safe formatted prompt context for the conversation.
         """
+        resolved_repo_path = repo_path
+        if parse_github_url(repo_path) is not None:
+            resolved_repo_path = str(self.source_fetcher(repo_path))
+
         vslice, blueprint_md = self.deconstructor_service.deconstruct_feature(
-            repo_path=repo_path,
+            repo_path=resolved_repo_path,
             feature_name=feature_query,
             query=feature_query,
         )

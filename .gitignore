@@ -6,3 +6,6 @@ __pycache__/
 *.md
 !README.md
 test_fixtures/
+dist/
+build/
+*.egg-info/

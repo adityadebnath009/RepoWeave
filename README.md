@@ -7,6 +7,7 @@
     Preview-first. Grounded in AST evidence. Powered by disciplined context engineering.
   </p>
   <p>
+    <a href="https://aditya-fefc86ee.mintlify.site"><img src="https://img.shields.io/badge/DOCS-MINTLIFY-D86744?style=flat-square" alt="Documentation" /></a>
     <a href="https://pypi.org/project/repoweave-cli/"><img src="https://img.shields.io/pypi/v/repoweave-cli?style=flat-square&color=2EA44F&label=PyPI" alt="PyPI Version" /></a>
     <img src="https://img.shields.io/badge/PYTHON-3.12%2B%20BACKEND-38BDF8?style=flat-square&logo=python&logoColor=white" alt="Python 3.12+ Backend" />
     <img src="https://img.shields.io/badge/FOCUS-CONTEXT%20ENGINEERING-D86744?style=flat-square" alt="Context Engineering" />
@@ -15,6 +16,7 @@
     <img src="https://img.shields.io/badge/LICENSE-MIT-lightgrey?style=flat-square" alt="MIT License" />
   </p>
   <p>
+    <a href="https://aditya-fefc86ee.mintlify.site"><strong>Full Documentation &rarr;</strong></a> &middot;
     <a href="#the-problem">The Problem</a> &middot;
     <a href="#how-it-works">How It Works</a> &middot;
     <a href="#context-engineering">Context Engineering</a> &middot;

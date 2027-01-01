@@ -1,2 +1,0 @@
-[console_scripts]
-repoweave = repoweave.cli:main

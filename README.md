@@ -7,17 +7,18 @@
     Preview-first. Grounded in AST evidence. Powered by disciplined context engineering.
   </p>
   <p>
-    <img src="https://img.shields.io/badge/VERSION-1.0.0-2EA44F?style=flat-square" alt="Version 1.0.0" />
+    <a href="https://pypi.org/project/repoweave-cli/"><img src="https://img.shields.io/pypi/v/repoweave-cli?style=flat-square&color=2EA44F&label=PyPI" alt="PyPI Version" /></a>
     <img src="https://img.shields.io/badge/PYTHON-3.12%2B%20BACKEND-38BDF8?style=flat-square&logo=python&logoColor=white" alt="Python 3.12+ Backend" />
     <img src="https://img.shields.io/badge/FOCUS-CONTEXT%20ENGINEERING-D86744?style=flat-square" alt="Context Engineering" />
     <img src="https://img.shields.io/badge/LOCAL--FIRST-OLLAMA-6E56CF?style=flat-square" alt="Local-First Ollama" />
     <img src="https://img.shields.io/badge/SAFETY-PREVIEW--FIRST-00D4FF?style=flat-square" alt="Preview-First Safety" />
+    <img src="https://img.shields.io/badge/LICENSE-MIT-lightgrey?style=flat-square" alt="MIT License" />
   </p>
   <p>
     <a href="#the-problem">The Problem</a> &middot;
     <a href="#how-it-works">How It Works</a> &middot;
     <a href="#context-engineering">Context Engineering</a> &middot;
-    <a href="#quick-start">Quick Start</a> &middot;
+    <a href="#quick-installation">Quick Installation</a> &middot;
     <a href="#commands">Commands</a> &middot;
     <a href="#v2-roadmap">v2 Roadmap</a>
   </p>
@@ -112,18 +113,26 @@ Prompt Assembly (strictly budgeted):
 
 ---
 
-## Quick Start
+## Quick Installation
 
-### 1. Install
-**From PyPI (recommended):**
+**Requires Python 3.12+.**
+
+### Option 1: Install from PyPI with `pipx` (Recommended)
+Isolates RepoWeave in its own environment so it works globally from any backend folder:
 ```bash
 pipx install repoweave-cli
-# or with optional cloud / Postgres extras:
+repoweave
+```
+
+### Option 2: Install with `pip`
+```bash
+pip install repoweave-cli
+# Optional cloud / Postgres extras:
 pip install "repoweave-cli[openai]"   # or gemini | groq | postgres | all
 repoweave
 ```
 
-**From source:**
+### Option 3: Install from Source
 ```bash
 git clone https://github.com/adityadebnath009/RepoWeave.git
 cd RepoWeave
@@ -133,25 +142,27 @@ pip install -e .
 repoweave
 ```
 
-### 2. Configure Your Model (Local-First Default: Ollama)
-Start Ollama with `qwen2.5:7b` (no API key needed), or configure `.env`:
+### Choose Your Model
+- **Local-first default (no API key needed):** Run [Ollama](https://ollama.com) with `ollama pull qwen2.5:7b` and launch `repoweave`.
+- **Switch providers anytime inside the CLI** (hidden `getpass` key prompt, saved to `~/.repoweave/config.json` with `0o600` permissions):
+  ```text
+  ❯ /provider openai gpt-4o-mini
+  ```
+- **Or configure via `.env`:**
+  ```env
+  LLM_PROVIDER=ollama          # ollama | openai | gemini | groq
+  MODEL=qwen2.5:7b
+  OLLAMA_BASE_URL=http://127.0.0.1:11434/v1
+  ```
 
-```env
-LLM_PROVIDER=ollama          # ollama | openai | gemini | groq
-MODEL=qwen2.5:7b
-OLLAMA_BASE_URL=http://127.0.0.1:11434/v1
-# Optional cloud providers (install matching langchain-<provider> package):
-# OPENAI_API_KEY=...
-# GEMINI_API_KEY=...
-# GROQ_API_KEY=...
+### First 60-Second Demo
+```text
+❯ /deconstruct https://github.com/jd/tenacity retry
+❯ /transpose /path/to/your_backend
+❯ /export ./repoweave_out/retry
 ```
 
-### 3. Launch RepoWeave
-```bash
-python -m repoweave.cli
-```
-
-Useful flags:
+Useful launch flags (`repoweave` or `python -m repoweave.cli`):
 - `--conversation-id <id>` — resume a previous session (reloads `slice.json` from disk).
 - `--artifacts-dir <path>` — override `~/.repoweave/artifacts/`.
 - `--verbose` — print structured JSON logs to `stderr` instead of `~/.repoweave/logs/repoweave.log`.

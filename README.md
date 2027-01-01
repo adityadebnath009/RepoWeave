@@ -114,21 +114,22 @@ Prompt Assembly (strictly budgeted):
 
 ## Quick Start
 
-### 1. Install Dependencies
+### 1. Install
+**From PyPI (recommended):**
+```bash
+pipx install repoweave-cli
+# or with optional cloud / Postgres extras:
+pip install "repoweave-cli[openai]"   # or gemini | groq | postgres | all
+repoweave
+```
+
+**From source:**
 ```bash
 git clone https://github.com/adityadebnath009/RepoWeave.git
 cd RepoWeave
 python3 -m venv venv
 source venv/bin/activate
-pip install -r requirements.txt
-pip install rich
-```
-
-*(Optional)* Install as a standalone console command (or with cloud provider extras):
-```bash
 pip install -e .
-# With optional cloud / Postgres extras:
-# pip install -e ".[openai]"   # or gemini | groq | postgres | all
 repoweave
 ```
 

@@ -40,7 +40,7 @@ def build_chat_model(settings: Settings, temperature: float = 0.0) -> BaseChatMo
         except ModuleNotFoundError as exc:
             raise LLMError(
                 "Missing package for 'openai'. Run: pip install langchain-openai  "
-                "(or pip install 'repoweave[openai]')"
+                "(or pip install 'repoweave-cli[openai]')"
             ) from exc
 
         log_event(logger, "chat_model_initialized", provider=provider, model=model)
@@ -59,7 +59,7 @@ def build_chat_model(settings: Settings, temperature: float = 0.0) -> BaseChatMo
         except ModuleNotFoundError as exc:
             raise LLMError(
                 "Missing package for 'gemini'. Run: pip install langchain-google-genai  "
-                "(or pip install 'repoweave[gemini]')"
+                "(or pip install 'repoweave-cli[gemini]')"
             ) from exc
 
         log_event(logger, "chat_model_initialized", provider=provider, model=model)
@@ -78,7 +78,7 @@ def build_chat_model(settings: Settings, temperature: float = 0.0) -> BaseChatMo
         except ModuleNotFoundError as exc:
             raise LLMError(
                 "Missing package for 'groq'. Run: pip install langchain-groq  "
-                "(or pip install 'repoweave[groq]')"
+                "(or pip install 'repoweave-cli[groq]')"
             ) from exc
 
         log_event(logger, "chat_model_initialized", provider=provider, model=model)

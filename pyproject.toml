@@ -3,7 +3,7 @@ requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "repoweave"
+name = "repoweave-cli"
 version = "1.0.0"
 description = "Local-first terminal feature reverse-engineering and transposition engine for Python backends."
 readme = "README.md"
@@ -31,7 +31,7 @@ openai = ["langchain-openai"]
 gemini = ["langchain-google-genai"]
 groq = ["langchain-groq"]
 postgres = ["psycopg[binary]>=3.0", "alembic>=1.13"]
-all = ["repoweave[openai,gemini,groq,postgres]"]
+all = ["repoweave-cli[openai,gemini,groq,postgres]"]
 
 [project.urls]
 Homepage = "https://github.com/adityadebnath009/RepoWeave"

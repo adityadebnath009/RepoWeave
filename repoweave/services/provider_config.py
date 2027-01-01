@@ -148,7 +148,7 @@ def apply_provider_settings(
         _rollback()
         raise LLMError(
             f"Missing package for '{normalized}'. "
-            f"Run: pip install {spec.install_package}  (or pip install 'repoweave[{normalized}]')"
+            f"Run: pip install {spec.install_package}  (or pip install 'repoweave-cli[{normalized}]')"
         ) from exc
     except Exception:
         _rollback()

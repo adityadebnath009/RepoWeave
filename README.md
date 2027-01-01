@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="assets/repoweave-logo.jpg" alt="RepoWeave Logo" width="380" />
+  <img src="https://raw.githubusercontent.com/adityadebnath009/RepoWeave/main/assets/repoweave-logo.jpg" alt="RepoWeave Logo" width="380" />
   <h1>RepoWeave</h1>
   <p><strong>Learn a feature from any open-source Python repo. Weave it cleanly into your own.</strong></p>
   <p>
@@ -24,7 +24,7 @@
 </div>
 
 <p align="center">
-  <img src="assets/repoweave-cli-demo.jpg" alt="RepoWeave v1.0.0 Terminal CLI" width="760" />
+  <img src="https://raw.githubusercontent.com/adityadebnath009/RepoWeave/main/assets/repoweave-cli-demo.jpg" alt="RepoWeave v1.0.0 Terminal CLI" width="760" />
 </p>
 
 ---

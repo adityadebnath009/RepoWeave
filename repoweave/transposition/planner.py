@@ -9,7 +9,7 @@ import logging
 import re
 from typing import Any
 
-from langchain.messages import HumanMessage
+from langchain_core.messages import HumanMessage
 
 from repoweave.inference.factory import LLMError
 from repoweave.inference.llm_client import LLMClient

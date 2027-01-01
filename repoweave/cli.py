@@ -26,6 +26,7 @@ try:
 except ImportError:
     READLINE_AVAILABLE = False
 
+from repoweave import __version__
 from repoweave.config import settings
 from repoweave.inference.factory import LLMError
 from repoweave.inference.llm_client import LLMClient
@@ -71,6 +72,7 @@ HELP_ROWS: list[tuple[str, str]] = [
     ("/provider [name] [model]", "Inspect or switch LLM provider & API key"),
     ("/artifacts", "Show saved .md / .json session artifacts"),
     ("/compact", "Compress older conversation turns"),
+    ("/clear", "Clear the terminal screen"),
     ("/help", "Show this command list"),
     ("/exit | /quit", "Quit RepoWeave"),
 ]
@@ -82,6 +84,7 @@ SLASH_COMMANDS: tuple[str, ...] = (
     "/provider",
     "/artifacts",
     "/compact",
+    "/clear",
     "/help",
     "/exit",
     "/quit",
@@ -290,7 +293,7 @@ def _render_rich_header(console: Console, conversation_id: str, artifacts_dir: P
     title = Text()
     title.append(">_ ", style=f"bold {BRAND_CYAN}")
     title.append("RepoWeave ", style=f"bold {BRAND_ORANGE}")
-    title.append("v1.0.0", style=BRAND_MUTED)
+    title.append(f"v{__version__}", style=BRAND_MUTED)
 
     panel = Panel(
         layout,
@@ -364,7 +367,7 @@ def _status_label(text: str) -> str:
 
 
 def _render_plain_header(output_fn: Callable[[str], None], conversation_id: str, artifacts_dir: Path) -> None:
-    output_fn(">_ RepoWeave v1.0.0 — Terminal Repository Weaver")
+    output_fn(f">_ RepoWeave v{__version__} — Terminal Repository Weaver")
     output_fn("Made by : adityadebnath009")
     output_fn(f"Provider: {settings.llm_provider} | Model: {settings.model_name}")
     output_fn(f"Session : {conversation_id} | {_short_cwd()}")
@@ -504,6 +507,14 @@ def run_repl(
             else:
                 emit("Goodbye.")
             break
+
+        if lower in {"/clear", "clear"}:
+            if use_rich and console is not None:
+                console.clear()
+                _render_rich_header(console, conversation_id, artifacts_dir)
+            else:
+                emit("\033[2J\033[H")
+            continue
 
         if lower == "/help":
             if use_rich and console is not None:

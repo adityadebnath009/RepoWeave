@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "repoweave-cli"
-version = "1.0.0"
+version = "1.0.1"
 description = "Local-first terminal feature reverse-engineering and transposition engine for Python backends."
 readme = "README.md"
 license = "MIT"

@@ -323,7 +323,7 @@ def test_cli_repl_handles_help_artifacts_and_exit(tmp_path: Path) -> None:
     )
 
     combined = "\n".join(outputs)
-    assert "RepoWeave v1.0.0" in combined
+    assert "RepoWeave v1.0.1" in combined
     assert "/transpose" in combined
     assert "blueprint:" in combined
     assert "Goodbye." in combined

@@ -81,9 +81,9 @@ flowchart LR
     OUT -. "Agent Loop #2\nread_artifact · search_codebase" .-> CHAT["Interactive Follow-Up Chat"]
 ```
 
-- **Deterministic Pipeline:** AST slicing (`app/slicing/`), target indexing + hallucination validation (`app/transposition/target_indexer.py`, `target_architect.py`, `profile_validator.py`), IR distillation (`ir_extractor.py`), and adaptation planning (`planner.py`).
-- **Agent Loop #1 — Static Self-Repair (`app/transposition/pipeline.py`):** Compiled LangGraph `StateGraph` loops `scaffold ↔ verify` up to 3 times. `verifier.py` runs `ast.parse()`, `compile()`, and external import checks against target/planned dependencies, feeding exact errors back so `scaffolder.py` regenerates **only the failed files**.
-- **Agent Loop #2 — Read-Only Chat Tools (`app/services/chat_tools.py`):** Follow-up chat binds two strictly read-only, conversation-scoped tools — `read_artifact(name, query)` and `search_codebase(query)` — capped at 3 rounds with graceful plain-text fallback for small local models.
+- **Deterministic Pipeline:** AST slicing (`repoweave/slicing/`), target indexing + hallucination validation (`repoweave/transposition/target_indexer.py`, `target_architect.py`, `profile_validator.py`), IR distillation (`ir_extractor.py`), and adaptation planning (`planner.py`).
+- **Agent Loop #1 — Static Self-Repair (`repoweave/transposition/pipeline.py`):** Compiled LangGraph `StateGraph` loops `scaffold ↔ verify` up to 3 times. `verifier.py` runs `ast.parse()`, `compile()`, and external import checks against target/planned dependencies, feeding exact errors back so `scaffolder.py` regenerates **only the failed files**.
+- **Agent Loop #2 — Read-Only Chat Tools (`repoweave/services/chat_tools.py`):** Follow-up chat binds two strictly read-only, conversation-scoped tools — `read_artifact(name, query)` and `search_codebase(query)` — capped at 3 rounds with graceful plain-text fallback for small local models.
 
 ---
 
@@ -147,7 +147,7 @@ OLLAMA_BASE_URL=http://127.0.0.1:11434/v1
 
 ### 3. Launch RepoWeave
 ```bash
-python -m app.cli
+python -m repoweave.cli
 ```
 
 Useful flags:
@@ -188,7 +188,7 @@ All core pipelines, slicing, verification, LangGraph self-repair, artifact stora
 
 ```bash
 # Run the v1 provider, GitHub ingestion, transposition, artifact, tool, exporter & CLI suite (49 tests)
-python -m pytest app/test/test_provider_config.py app/test/test_github_source.py app/test/test_scaffolder.py app/test/test_exporter.py app/test/test_cli_e2e.py -v
+python -m pytest repoweave/test/test_provider_config.py repoweave/test/test_github_source.py repoweave/test/test_scaffolder.py repoweave/test/test_exporter.py repoweave/test/test_cli_e2e.py -v
 ```
 
 *(Repo-wide suite also includes AST slicing, call-graph, blueprint, target indexing/validation, IR extraction, adaptation planning, and real-repo fixture tests — with **733+** offline tests passing in addition to the 49 new v1 tests.)*

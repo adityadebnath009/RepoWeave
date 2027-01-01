@@ -7,9 +7,9 @@ from sqlalchemy import pool
 
 from alembic import context
 
-from app.config import settings
-from app.entities.base import Base
-import app.entities 
+from repoweave.config import settings
+from repoweave.entities.base import Base
+import repoweave.entities 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
 config = context.config

@@ -36,8 +36,8 @@ Homepage = "https://github.com/adityadebnath009/RepoWeave"
 Repository = "https://github.com/adityadebnath009/RepoWeave"
 
 [project.scripts]
-repoweave = "app.cli:main"
+repoweave = "repoweave.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["app*"]
-exclude = ["app.test*"]
+include = ["repoweave*"]
+exclude = ["repoweave.test*"]

@@ -1,0 +1,102 @@
+---
+title: Engineering & Skills
+description: Technical highlights, security safeguards, testing discipline, repository layout, and the skills demonstrated in RepoWeave — built by adityadebnath009.
+---
+
+RepoWeave was designed and built by **adityadebnath009** as a portfolio project demonstrating production-minded AI engineering and Python backend architecture.
+
+---
+
+## Skills Demonstrated
+
+<CardGroup cols={2}>
+  <Card title="Context Engineering" icon="layers">
+    Token budget equations (`tiktoken`), 6-tier priority prompt assembly, 80% auto-compaction with monotonic watermarking, active-turn protection, and disk-offloaded progressive disclosure (`~/.repoweave/artifacts/`).
+  </Card>
+  <Card title="Agentic Systems & LangGraph" icon="git-branch">
+    Hybrid workflow + bounded agent design: compiled LangGraph `StateGraph` with conditional static self-repair (`Scaffold ⇄ Verify`) and session-scoped read-only tool calling (`bind_tools` + graceful fallback).
+  </Card>
+  <Card title="Static Analysis & Code Intelligence" icon="code">
+    Python `ast` symbol extraction, cross-file import/call-graph resolution, vertical slice reachability, Mermaid flowchart generation, hallucination validation, and compile/import auditing.
+  </Card>
+  <Card title="LLM Reliability & Multi-Provider Design" icon="cpu">
+    Unified `LLMClient` supporting `ollama`, `openai`, `gemini`, and `groq`; Pydantic v2 structured output enforcement with bounded validation retries; runtime client hot-swapping with rollback.
+  </Card>
+  <Card title="Security Engineering" icon="shield">
+    Preview-first safety (never mutates target repos), SSRF host allowlists, Tar-Slip / symlink / decompression-bomb guards, path-traversal checks on artifacts and exports, hidden `getpass` key input, and atomic `0o600` credential storage.
+  </Card>
+  <Card title="Clean Architecture & Testing" icon="check-circle">
+    Strict separation across entities, repositories (interfaces + in-memory + SQLAlchemy/Postgres), schemas, services, inference, slicing, and transposition — backed by **715+ offline tests**.
+  </Card>
+</CardGroup>
+
+---
+
+## Security & Safety Guarantees
+
+Every external boundary in RepoWeave is explicitly guarded:
+
+| Boundary | Protection Built In |
+| :--- | :--- |
+| **Target repository** | Strictly read-only; `/export` refuses to write inside `target_root` and rejects `..` traversal |
+| **GitHub URL ingestion** | Strict `https://github.com` allowlist, `follow_redirects=False`, 50 MB download cap, 150 MB / 10,000-file extraction cap, Tar-Slip + symlink/hardlink blocking, atomic temp-dir swap |
+| **LLM-generated code** | Never auto-executed and never auto-applied in-place; statically verified via `ast.parse()` + `compile()` + import audit |
+| **Chat tools** | Strictly read-only, closed over active `conversation_id`, blocks raw `slice.json`, capped at 3,000 chars and 3 rounds |
+| **API keys & config** | Hidden `getpass` input, inline keys rejected in `/provider`, never logged, atomic writes to `~/.repoweave/config.json` with `0o600` permissions |
+| **Artifact store** | Allowlisted artifact names + sanitized conversation IDs blocking path traversal |
+
+---
+
+## Codebase Layout
+
+```text
+repoweave/
+├── cli.py                       # Rich Claude-Code-style REPL, Tab completion, /provider
+├── config.py                    # Settings & token budget formulas (Pydantic BaseSettings)
+├── logging.py                   # Structured JSON logging (routed to ~/.repoweave/logs/)
+├── database.py                  # SQLAlchemy 2.0 engine (optional Postgres backend)
+├── entities/                    # Core ORM domain models (UUIDv7 PKs)
+├── repositories/                # Abstract protocols, InMemory & lazy-loaded Postgres repos
+├── schemas/                     # Pydantic v2 DTOs & structured LLM output contracts
+├── inference/                   # Unified LLMClient (tool loop + retries) & provider factory
+├── slicing/                     # AST parser, call graph, locator, extractor, Mermaid blueprint
+├── transposition/               # Target indexer/architect/validator, IR, planner, scaffolder,
+│                                #   verifier, LangGraph pipeline, safe exporter
+├── services/                    # ConversationService, ContextManager, Compactor, Memory,
+│                                #   ArtifactStore, chat_tools, github_source, provider_config
+└── test/                        # 715+ offline tests + real-repo fixture evaluations
+```
+
+---
+
+## Testing Strategy
+
+RepoWeave separates deterministic offline tests from live model runs:
+
+- **Offline suite (no network or GPU needed):** Uses `InMemoryConversationRepository`, fake `LLMClient` implementations, in-memory `.tar.gz` archives, and `monkeypatch`ed `httpx` streams.
+- **Verified suites cover:**
+  - AST parsing, call-graph resolution, blueprint escaping & collision-free Mermaid IDs
+  - Target indexing, hallucination validation, IR extraction, and adaptation planning
+  - Static verification, selective repair scaffolding, and LangGraph `Scaffold ⇄ Verify` retry bounds
+  - Artifact store safety, read-only chat tools, GitHub Tar-Slip/bomb guards, `/provider` rollback & `0o600` permissions, exporter isolation, and CLI end-to-end flows
+- **Real-world repo fixtures:** Evaluated against cloned Python backends including FastAPI, HTTPX, Starlette, Tenacity, RQ, and Celery.
+
+---
+
+## Roadmap
+
+### Planned Next (`v1.1`)
+- **Zero-setup local SQLite persistence (`~/.repoweave/history.db`):** Brings persistent chat history, versioned compaction summaries, and cross-session `MemoryService` / `MemoryExtractor` to every CLI user with zero database setup.
+
+### Future Vision (`v2`)
+- Optional automated in-place `SEARCH / REPLACE` patching on an isolated Git branch with atomic `/undo`.
+- Scratch Git worktree execution for running generated `pytest` smoke tests and target regression suites.
+- Advanced context engineering (dynamic/elastic memory budgeting, hierarchical chapter-tree summaries, and temporal memory decay).
+- Optional local web visualizer (`--ui`).
+
+---
+
+## Connect
+
+- **GitHub:** [adityadebnath009/RepoWeave](https://github.com/adityadebnath009/RepoWeave)
+- **Author:** **adityadebnath009**

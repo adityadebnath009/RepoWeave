@@ -1,0 +1,131 @@
+---
+title: Context Engineering
+description: The heart of RepoWeave — how every single token is budgeted, compacted, watermarked, and offloaded to disk so small local models stay accurate and focused.
+---
+
+> **This is the core idea behind RepoWeave.** Giving an AI *more* code doesn't make it smarter — it makes it **confused**.
+
+When prompts balloon with raw files and rambling chat history, models forget early instructions, blend old decisions with new ones, and start hallucinating. Worse, if a bad answer gets saved into memory, it can poison every future conversation too.
+
+RepoWeave solves this by **engineering every token** that enters the model's context window — using the exact same care backend engineers apply to RAM and database indexes.
+
+---
+
+## 1. Predictable Token Budgeting
+
+Before calling the LLM, `ContextManager` computes a hard input ceiling using a simple equation:
+
+$$\text{Input Budget } (I) = \text{Context Limit } (C) - \text{Reserved Output } (O) - \text{Safety Margin } (S)$$
+
+With RepoWeave's default local `qwen2.5:7b` configuration:
+
+| Variable | Default | Purpose |
+| :--- | :---: | :--- |
+| `effective_context_limit` ($C$) | `8,192` | Total model context window |
+| `reserved_output_tokens` ($O$) | `1,500` | Guaranteed room for the AI's reply |
+| `safety_margin` ($S$) | `200` | Buffer against tokenizer edge cases |
+| **`max_input_tokens` ($I$)** | **`6,492`** | Hard limit for everything sent *in* |
+
+Every token is counted deterministically with `tiktoken` (`cl100k_base` BPE) — **raw strings are never blindly appended to a prompt**.
+
+---
+
+## 2. Six-Tier Prompt Assembly
+
+Every LLM call is assembled in strict priority order so high-signal rules stay protected and noisy history degrades gracefully:
+
+```mermaid
+flowchart TB
+    subgraph Window["Active LLM Input Window (Strictly <= 6,492 Tokens)"]
+        T1["1. Role & System Rules\n(always kept)"]
+        T2["2. User Profile Memory\n(cross-session preferences, capped ~150 tokens)"]
+        T3["3. Project Workspace Memory\n(architecture facts & rules, capped ~350 tokens)"]
+        T4["4. Active Feature Slice\n(compact summary + disk artifact path)"]
+        T5["5. Rolling Compaction Summary\n(structured ledger of older turns)"]
+        T6["6. Recent Atomic Turns\n(newest user question ALWAYS protected)"]
+    end
+    T1 --> T2 --> T3 --> T4 --> T5 --> T6
+```
+
+- **Priority protection:** System instructions and your **latest unanswered question** are never truncated away by old history.
+- **Atomic turns:** History packs whole `[user, assistant]` pairs so the model never receives an orphaned half-exchange.
+- **Graceful pruning:** When a prompt approaches budget limits, lower-priority older tiers trim deterministically before touching your active request.
+
+---
+
+## 3. Proactive Compaction & Watermarking
+
+Instead of waiting until the context window overflows and crashes (or silently cuts off the start of the conversation), RepoWeave compacts proactively at **80% capacity** (`auto_compact_threshold = 0.80`) — or anytime you run `/compact`.
+
+```mermaid
+sequenceDiagram
+    participant U as User Message (seq N)
+    participant CS as ConversationService
+    participant DB as Message Store
+    participant CP as Compactor (Structured LLM)
+
+    U->>CS: Send message (seq N)
+    CS->>DB: Fetch latest summary watermark (last_covered_seq)
+    CS->>CS: Select uncovered history (seq > last_covered_seq)
+    CS->>CS: Check token usage >= 80% of budget?
+    alt Above watermark AND >= 2 prior uncovered messages
+        CS->>CP: Summarize ONLY delta turns (excluding seq N)
+        CP-->>CS: Structured CompactionSummary (goals, decisions, rules, files, tasks)
+        CS->>DB: Save immutable summary v+1 & advance watermark
+    end
+    CS->>CS: Rebuild prompt = Summary + Active Turn (seq N)
+```
+
+Three design guarantees prevent classic compaction bugs:
+
+1. **Zero-duplication watermarking (`last_covered_sequence_number`):** Tracks the exact last message folded into the summary. Raw older turns are never re-read or summarized twice.
+2. **Active-turn preservation:** Your current unanswered question (`seq N`) is explicitly excluded from compaction so it always stays verbatim in working memory.
+3. **Structured ledger instead of prose:** `Compactor` outputs a strict Pydantic `CompactionSummary` (primary goals, key decisions, constraints, artifacts, open tasks) — not a blurry paragraph that loses critical details.
+4. **Anti-thrashing & contiguous progression:** Skips compaction when fewer than 2 prior uncovered messages exist, and never advances the watermark past a missing sequence gap.
+
+---
+
+## 4. Disk-Offloaded Artifacts (Progressive Disclosure)
+
+Large artifacts — a full extracted blueprint, a multi-file `AdaptationPlan`, or generated Python modules — would immediately crowd out an 8k-token window if pasted inline on every turn.
+
+RepoWeave solves this the same way modern coding agents do: **keep files on disk, keep pointers in the prompt**.
+
+```text
+~/.repoweave/artifacts/<session_id>/
+├── blueprint.md          # Full extracted VerticalSlice + Mermaid + source code
+├── adaptation_plan.md    # Complete REUSE / EXTEND / ADAPT / CREATE table
+├── transposition.md      # All generated modules, SEARCH/REPLACE blocks & check results
+└── slice.json            # Machine-readable snapshot (reloaded on --conversation-id)
+```
+
+- **Inside the prompt:** Only a compact summary + the file path (saving thousands of tokens on every turn).
+- **On demand:** When you ask a specific follow-up (like *"How does `with_retry` handle errors?"*), the LLM calls `read_artifact("blueprint", query="with_retry")` to pull **only the matching lines** with a 2-line context window (hard-capped at `3,000` characters).
+- **Restart persistence:** Reopening a session with `repoweave --conversation-id <id>` reloads `slice.json` straight back into memory.
+
+---
+
+## 5. Cross-Session Memory Separation
+
+Not every message deserves to be remembered forever. One-off bugs and small talk shouldn't pollute future sessions.
+
+RepoWeave's memory engine (`MemoryExtractor` + `MemoryService`) separates durable facts into two clean scopes:
+
+| Memory Tier | What It Stores | Token Budget |
+| :--- | :--- | :---: |
+| **User Profile Memory** | Lasting developer habits & preferences (coding style, response format) | `~150 tokens` |
+| **Project Workspace Memory** | Architectural decisions, database choice, conventions, constraints | `~350 tokens` |
+
+<Note>
+  **Honest note on `1.0.0` storage:** The full cross-session memory pipeline and SQLAlchemy/PostgreSQL repositories are built and tested in the codebase. In the `1.0.0` CLI, sessions run zero-setup using `InMemoryConversationRepository` plus local `~/.repoweave/` disk artifacts — so users never need to configure a database. Local **SQLite** persistence (`~/.repoweave/history.db`) is planned for `1.1.0` to bring full cross-session memory to zero-setup CLI users.
+</Note>
+
+---
+
+## Why This Matters
+
+With disciplined context engineering, **even a small local `qwen2.5:7b` model** can reverse-engineer real open-source Python codebases, respect your target backend's conventions, and carry long technical conversations without losing the plot.
+
+<Card title="Next: Agentic Architecture" icon="git-branch" href="/agentic-architecture">
+  See how RepoWeave pairs deterministic workflows with two focused, bounded AI agent loops.
+</Card>

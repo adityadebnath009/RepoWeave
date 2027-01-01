@@ -1,0 +1,127 @@
+---
+title: Commands Reference
+description: Every command available inside the RepoWeave terminal chat, what it does, and how to use it safely.
+---
+
+RepoWeave works like an interactive terminal chat. Type natural questions anytime, or use **slash commands** to trigger specific parts of the pipeline.
+
+<Note>
+  Press **`Tab`** to autocomplete slash commands, provider names, and local folder paths (works on both macOS `libedit` and GNU `readline`).
+</Note>
+
+---
+
+## Command Summary
+
+| Command | Purpose | Modifies Your Repo? |
+| :--- | :--- | :---: |
+| `/deconstruct <repo\|url> <query>` | Extract a feature's vertical slice & Mermaid blueprint | No |
+| `/transpose <target_repo>` | Plan, synthesize, verify & self-repair native target code | No |
+| `/export <output_dir>` | Save generated files, smoke test & `APPLY_GUIDE.md` | No (separate folder only) |
+| `/provider [name] [model]` | View or switch LLM provider & API key securely | No |
+| `/artifacts` | Show all saved `.md` / `.json` files for this session | No |
+| `/compact` | Compress older chat turns into a structured summary | No |
+| `/help` | Display the command table | No |
+| `/exit` \| `/quit` | Exit RepoWeave | No |
+
+---
+
+## Detailed Guide
+
+### `/deconstruct <repo|url> <query>`
+
+Extracts the minimal vertical slice for a single feature from either a **public GitHub URL** or a **local Python folder**.
+
+```text
+❯ /deconstruct https://github.com/jd/tenacity retry
+❯ /deconstruct https://github.com/owner/repo/tree/feature/auth login
+❯ /deconstruct ./my_reference_repo /users/login
+```
+
+**What happens under the hood:**
+1. If given a GitHub URL, downloads the tarball directly over HTTPS (no Git CLI needed) into `~/.repoweave/cache/sources/` with strict size and safety guards.
+2. Parses Python ASTs, builds the static call graph, locates the best entry point matching `<query>`, and slices only reachable code.
+3. Saves `blueprint.md` (with Mermaid flowchart + source) and `slice.json` (for reloading after restarts) under `~/.repoweave/artifacts/<session_id>/`.
+4. Loads a compact summary + file path pointer into the active prompt window.
+
+---
+
+### `/transpose <target_repo>`
+
+Runs the full compiled **LangGraph `StateGraph`** pipeline against your own Python backend.
+
+```text
+❯ /transpose /path/to/my_backend
+❯ /transpose .
+```
+
+**What happens under the hood:**
+1. **Indexes your target backend (read-only)** — files, classes, inheritance, imports, and declared dependencies from `pyproject.toml` / `requirements.txt` / `setup.py`.
+2. **Validates AI claims** against real indexed symbols so hallucinated files or classes are rejected.
+3. **Extracts Framework-Agnostic IR** (contracts, state machines, core steps).
+4. **Builds an `AdaptationPlan`** labeling every component as `REUSE`, `EXTEND`, `ADAPT`, or `CREATE`.
+5. **Synthesizes & statically repairs code** (`scaffold ↔ verify`, up to 3 retries) using `ast.parse()`, `compile()`, and external import checks.
+6. Saves `adaptation_plan.md` and `transposition.md` to disk and prints a clean preview — including copy-ready proposed **`SEARCH / REPLACE`** blocks for `EXTEND` changes.
+
+---
+
+### `/export <output_dir>`
+
+Writes your generated output into an isolated folder so you can review, copy, or test it at your own pace.
+
+```text
+❯ /export ./repoweave_out/retry
+```
+
+**What gets written:**
+- `APPLY_GUIDE.md` — full guide with verification status, dependency install line, `REUSE` notes, `EXTEND` `SEARCH / REPLACE` blocks, and instructions.
+- `CREATE` / `ADAPT` `.py` files — mirroring your target project's folder layout.
+- `test_<feature>_smoke.py` — syntax-checked smoke test ready to run after you copy files in.
+
+<Warning>
+  `/export` **explicitly blocks** writing inside `target_repo` and rejects path-traversal entries like `../escape.py`.
+</Warning>
+
+---
+
+### `/provider [name] [model]`
+
+Inspect or hot-swap your active AI provider mid-session without restarting.
+
+```text
+❯ /provider                     # show active provider/model & key status
+❯ /provider openai gpt-4o-mini  # switches provider, prompts for key (hidden)
+❯ /provider gemini              # uses default gemini-2.0-flash
+❯ /provider groq                # uses default llama-3.3-70b-versatile
+❯ /provider ollama qwen2.5:7b   # switch back to local Ollama (no key)
+❯ /provider reset               # delete saved ~/.repoweave/config.json
+```
+
+**Security guarantees:**
+- Keys are read via hidden `getpass` input — inline keys like `/provider openai gpt-4o-mini sk-...` are **immediately rejected** so secrets never touch chat history or logs.
+- Saved atomically to `~/.repoweave/config.json` with **`0o600`** owner-only permissions.
+- Switching updates chat, compaction, memory extraction, **and** LangGraph `/transpose` nodes together — with full rollback if validation fails.
+
+---
+
+### `/artifacts`
+
+Lists all files saved on disk for the current session under `~/.repoweave/artifacts/<session_id>/`:
+
+- `blueprint.md` — extracted vertical slice, Mermaid call flow, and source code
+- `adaptation_plan.md` — `REUSE / EXTEND / ADAPT / CREATE` mapping table
+- `transposition.md` — generated code, proposed `SEARCH / REPLACE` blocks, and check results
+- `slice.json` — machine-readable snapshot enabling session resume with `--conversation-id`
+
+---
+
+### `/compact`
+
+Manually compresses older conversation turns into a structured operational ledger (primary goal, decisions, constraints, files, open tasks), advancing the watermark so those messages are never re-read or summarized twice.
+
+---
+
+### `/help` & `/exit`
+
+- `/help` prints the formatted command table.
+- `/exit` (or `/quit`) exits RepoWeave cleanly.

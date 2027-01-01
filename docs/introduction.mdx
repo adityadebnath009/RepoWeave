@@ -1,0 +1,78 @@
+---
+title: Introduction
+description: Learn a backend feature from any open-source Python repo and weave it cleanly into your own — powered by Context Engineering, AST analysis, and bounded AI agents.
+---
+
+<img
+  src="https://raw.githubusercontent.com/adityadebnath009/RepoWeave/main/assets/repoweave-cli-demo.jpg"
+  alt="RepoWeave v1.0.0 Terminal CLI"
+/>
+
+## What Is RepoWeave?
+
+**RepoWeave** is a local-first terminal tool for Python backend developers. You give it a real open-source Python repository (a GitHub link or local folder), name a feature you want to understand, and point it at your own backend project.
+
+Instead of spitting out disconnected copy-paste snippets, RepoWeave:
+
+1. **Pulls out only the code that matters** for that one feature.
+2. **Studies your target project's real structure** before making any suggestions.
+3. **Writes native, syntax-checked Python code** and copy-ready **`SEARCH / REPLACE` edit blocks** right inside your terminal — **without ever modifying your repo**.
+
+```text
+Reference Feature Logic  +  Your Backend's Real Structure  =  Clean Native Code (Preview-First)
+```
+
+---
+
+## The Problem
+
+When developers build production backend features — like authentication, retry logic, or background queues — they rarely invent everything from scratch. They study how battle-tested open-source projects solved the problem.
+
+Doing that manually hurts:
+
+- You spend hours digging through dozens of files just to trace **one feature**.
+- The core logic is tangled up with framework boilerplate and old baggage.
+- Generic **"Chat with your repo"** tools chop code into random text chunks (naive RAG) and hand you snippets that ignore how *your* codebase is organized.
+
+Worse, dumping more raw code into an AI prompt doesn't make it smarter — it makes it **confused, forgetful, and prone to hallucinating**.
+
+---
+
+## Our Inspiration
+
+RepoWeave borrows its two strongest ideas from standout open-source tools:
+
+| Project | What Inspired RepoWeave |
+| :--- | :--- |
+| **[REA (`morluto/rea`)](https://github.com/morluto/rea)** | **Evidence-first reverse engineering.** Inspect code deterministically, trace real relationships, and hand the AI concrete proof instead of vague text chunks. |
+| **[Aider (`Aider-AI/aider`)](https://github.com/Aider-AI/aider)** | **Terminal-first developer workflow.** Keep developers inside the terminal, present targeted `SEARCH / REPLACE` changes clearly, and never overwrite work unexpectedly. |
+
+In short: **REA** inspired how RepoWeave *understands* code. **Aider** inspired how RepoWeave *presents* changes safely.
+
+---
+
+## How We Solved It
+
+RepoWeave combines **three engineering pillars** into one terminal chat experience:
+
+<CardGroup cols={3}>
+  <Card title="Context Engineering" icon="layers" href="/context-engineering">
+    Strict token budgeting, watermarked compaction, cross-session memory design, and disk-offloaded Markdown artifacts so even small 7B local models stay sharp.
+  </Card>
+  <Card title="Hybrid AI Agents" icon="git-branch" href="/agentic-architecture">
+    A predictable workflow for known steps, paired with two small, bounded agent loops for static self-repair and on-demand artifact lookup.
+  </Card>
+  <Card title="Deterministic AST Parsing" icon="code" href="/ast-parsing">
+    Uses Python's built-in AST to trace call graphs, isolate minimal vertical slices, and verify AI claims against real files before trusting them.
+  </Card>
+</CardGroup>
+
+---
+
+## Who Built It?
+
+RepoWeave is designed and built by **adityadebnath009** as a focused AI & backend engineering project showcasing context engineering, bounded agentic workflows, static code analysis, and clean software architecture.
+
+<Card title="Next: Quick Installation" icon="terminal" href="/quickstart">
+  Install RepoWeave with `pip`, start a session, and run your first feature transposition in under two minutes.
+</Card>

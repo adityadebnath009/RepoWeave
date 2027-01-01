@@ -1,0 +1,91 @@
+---
+title: Quick Installation
+description: Install RepoWeave in seconds with pip, choose a local or cloud model, and run your first feature transposition.
+---
+
+## Requirements
+
+- **Python 3.12+**
+- Optional for local, zero-cost AI: **[Ollama](https://ollama.com)** running `qwen2.5:7b`
+
+---
+
+## Install with `pip`
+
+<Steps>
+  <Step title="Install RepoWeave">
+    ```bash
+    pip install repoweave-cli
+    ```
+
+    <Accordion title="Need cloud LLM providers (OpenAI, Gemini, Groq)?">
+      Install the matching optional extra:
+      ```bash
+      pip install "repoweave-cli[openai]"   # OpenAI models
+      pip install "repoweave-cli[gemini]"   # Google Gemini models
+      pip install "repoweave-cli[groq]"     # Groq models
+      ```
+      You can also configure a provider interactively after launching with `/provider`.
+    </Accordion>
+  </Step>
+
+  <Step title="Start Your Model (Default: Local Ollama)">
+    If you want to run completely offline with zero API keys:
+    ```bash
+    ollama pull qwen2.5:7b
+    ```
+    Prefer a cloud model instead? Skip this step and run `/provider` once RepoWeave opens.
+  </Step>
+
+  <Step title="Launch RepoWeave">
+    ```bash
+    repoweave
+    ```
+    You'll see the interactive terminal interface with Tab autocomplete for slash commands and folder paths.
+  </Step>
+</Steps>
+
+---
+
+## Your First 60-Second Run
+
+Once inside the `❯` prompt, try extracting a retry feature from a real open-source Python repo and weaving it into your own backend:
+
+```text
+❯ /deconstruct https://github.com/jd/tenacity retry
+❯ /transpose /path/to/your_backend
+❯ /export ./repoweave_out/retry
+```
+
+1. **`/deconstruct`** downloads the public repo safely into `~/.repoweave/cache/sources/`, traces only the `retry` vertical slice, and saves `blueprint.md` + `slice.json`.
+2. **`/transpose`** scans your backend (read-only), extracts the feature logic, builds an `AdaptationPlan`, generates native Python code + `SEARCH / REPLACE` blocks, and runs the static self-repair loop.
+3. **`/export`** writes the new files, generated smoke test, and `APPLY_GUIDE.md` into an isolated output folder — **your target repo is never modified**.
+
+You can also ask free-form follow-up questions at any time:
+
+```text
+❯ Why did you extend UserService instead of creating a new class?
+```
+
+RepoWeave automatically calls its read-only tools (`read_artifact` and `search_codebase`) to inspect the saved Markdown artifacts and give grounded answers.
+
+---
+
+## Startup Flags
+
+| Flag | What It Does |
+| :--- | :--- |
+| `--conversation-id <id>` | Resume an earlier session (automatically reloads saved `slice.json` from disk). |
+| `--user-id <id>` | Set the user identifier for the session (default: `default_user`). |
+| `--artifacts-dir <path>` | Override the default `~/.repoweave/artifacts/` storage location. |
+| `--verbose` | Print structured JSON logs to `stderr` instead of `~/.repoweave/logs/repoweave.log`. |
+
+Example resuming a session:
+
+```bash
+repoweave --conversation-id rw-2f676719
+```
+
+<Tip>
+  Use **Tab** at any time to autocomplete slash commands (like `/dec` → `/deconstruct `), provider names (`/provider g` → `gemini` / `groq`), and local directory paths!
+</Tip>

@@ -1,0 +1,79 @@
+---
+title: AST Parsing & Grounding
+description: Why RepoWeave parses real Python Abstract Syntax Trees instead of blind text chunking — isolating minimal feature slices and verifying every AI claim.
+---
+
+Most repo chatbots slice code by **character count** (e.g., splitting files every 500 characters). That cuts right through the middle of functions, loses imports, and hides who actually calls what.
+
+RepoWeave takes an **evidence-first** approach inspired by reverse-engineering tools: it uses Python's built-in **`ast` module** to understand code structure *before* asking the AI a single question.
+
+---
+
+## What Is an AST (In Plain English)?
+
+When Python reads a `.py` file, it turns text into a structured tree — the **Abstract Syntax Tree (AST)**. Instead of seeing raw words, RepoWeave sees exact building blocks:
+
+- Functions, async functions, classes, and methods (with exact start/end line numbers)
+- Decorators (like `@app.post("/login")` or `@router.get(...)`)
+- Imports and aliases (`from app.services import AuthService as Auth`)
+- Inheritance (`class User(Base)`)
+- Every function call made inside another function
+
+---
+
+## How RepoWeave Uses ASTs (4 Places)
+
+```mermaid
+flowchart LR
+    A["1. Feature Slicing\n(Source Repo)"] --> B["2. Target Indexing\n(Your Backend)"]
+    B --> C["3. Hallucination Check\n(ProfileValidator)"]
+    C --> D["4. Static Verification\n(ScaffoldVerifier)"]
+```
+
+### 1. Vertical Feature Slicing (`repoweave/slicing/`)
+When you run `/deconstruct <repo> <query>`:
+1. **`PythonAstParser`** parses every `.py` file (skipping `.git`, `venv`, `__pycache__`, `tests`, etc.) into typed `CodeSymbol` and `ImportStatement` records.
+2. **`CallGraphTracer`** resolves outgoing calls across files and imports to build a directed call graph.
+3. **`EntryPointLocator`** finds HTTP routes, CLI commands, and public functions ranked by your query.
+4. **`SliceExtractor`** walks the call graph forward from the chosen entry point to extract **only the connected code** — ignoring unrelated monolith baggage (billing, admin pages, styling, etc.).
+5. **`BlueprintGenerator`** outputs a Markdown blueprint and a collision-free **Mermaid flowchart** (using deterministic SHA-256 suffixes when sanitized IDs collide, plus dynamic backtick fences so nested code never breaks Markdown).
+
+### 2. Target Repository Intelligence (`target_indexer.py`)
+Before planning anything for your project, RepoWeave scans your target backend **read-only**:
+- Reads `pyproject.toml`, `requirements.txt`, or `setup.py` for real declared dependencies.
+- Maps inheritance, decorators, imports, and call resolution rates into a factual **`TargetEvidenceManifest`**.
+- Infers your folder layout, naming patterns (e.g. `{symbol}Repository`), and ORM/DTO conventions into a **`TargetConventionMap`**.
+
+*The LLM only sees the compact factual manifest — never your whole raw codebase.*
+
+### 3. Catching AI Hallucinations (`profile_validator.py`)
+Even strong LLMs sometimes invent a file or class that sounds plausible but doesn't exist.
+
+**`ProfileValidator`** checks every claim in the AI's `TargetRepositoryProfile` against the ground-truth AST index:
+- Rejects assessments referencing non-existent files or symbols.
+- Produces a deterministic `ValidationReport` (verified count, rejected count, hallucinated files/symbols, coverage score).
+- Logs warnings via structured JSON logging whenever anything is rejected.
+
+### 4. Static Verification Without Executing Code (`verifier.py`)
+After `scaffolder.py` generates Python modules or `SEARCH / REPLACE` blocks, **`ScaffoldVerifier`** runs two instant, zero-token checks:
+1. **Syntax & semantic compile check:** Runs `ast.parse()` **and** `compile()` (catching both broken syntax and semantic errors like `return` outside a function). For `EXTEND` blocks, it extracts and dedents each `REPLACE` body before checking.
+2. **External import audit:** Walks `ast.Import` / `ast.ImportFrom` and flags any third-party package missing from `target_manifest.declared_dependencies` or `plan.new_dependencies` (ignoring stdlib via `sys.stdlib_module_names`, relative imports, local target roots, and common mismatches like `yaml ↔ PyYAML` and `dotenv ↔ python-dotenv`).
+
+Any failure feeds directly back into **Agent Loop #1** (`scaffold ↔ verify`) so the model repairs only the broken file.
+
+---
+
+## Why Deterministic First + LLM Second Works So Well
+
+| Task | Handled By | Why |
+| :--- | :--- | :--- |
+| Finding functions, lines, calls & imports | **Python `ast`** | 100% accurate, instant, 0 tokens |
+| Verifying files/symbols really exist | **`ProfileValidator`** | Stops AI hallucinations cold |
+| Checking generated syntax & imports | **`ScaffoldVerifier`** | Safe, zero-execution verification |
+| Distilling intent, planning & writing code | **LLM (Structured Output)** | Where semantic reasoning actually shines |
+
+This "deterministic sandwich" keeps prompts tiny, slashes hallucination rates, and makes local 7B models genuinely useful on real open-source repositories.
+
+<Card title="Next: Engineering & Skills Showcase" icon="award" href="/engineering-and-skills">
+  Explore the architecture, security safeguards, testing strategy, and engineering skills demonstrated in RepoWeave.
+</Card>

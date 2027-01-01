@@ -1,0 +1,134 @@
+---
+title: Agentic & AI Architecture
+description: Why RepoWeave uses a hybrid architecture — deterministic workflows where steps are known, and two small bounded agent loops where feedback and lookup actually help.
+---
+
+A common mistake in AI engineering is turning every task into a free-roaming autonomous agent. Free-roaming agents are slower, costlier, harder to debug, and unpredictable when the steps are already known.
+
+RepoWeave follows a production-first rule:
+
+> **Use deterministic workflows for known steps. Reserve agent loops for genuine iteration and on-demand lookup.**
+
+---
+
+## Full Hybrid Architecture
+
+```mermaid
+flowchart LR
+    subgraph Inputs
+        SRC["GitHub URL or\nLocal Reference Repo"]
+        TGT["Target Python\nBackend (read-only)"]
+    end
+
+    subgraph Workflow["Deterministic Pipeline (Known Steps)"]
+        SRC --> S["AST Slice &\nMermaid Blueprint"]
+        TGT --> P["Index → Profile →\nAST Validate"]
+        S --> IR["IR Extraction\n(Structured Output)"]
+        P --> PL["Adaptation Plan\n(REUSE / EXTEND /\nADAPT / CREATE)"]
+        IR --> PL
+    end
+
+    subgraph Loop1["Agent Loop #1 — LangGraph StateGraph"]
+        PL --> SC["Scaffold Node\n(Native Code +\nSEARCH/REPLACE)"]
+        SC --> V["Verify Node\ncompile() + AST\nImport Audit"]
+        V -- "fail & retry < 3" --> SC
+    end
+
+    V -- "pass / max retries" --> OUT["Terminal Preview\n+ .md Artifacts\n+ Optional /export"]
+
+    subgraph Loop2["Agent Loop #2 — Read-Only Chat Tools"]
+        OUT -. "on-demand lookup" .-> T["read_artifact()\nsearch_codebase()"]
+        T -. "max 3 rounds" .-> CHAT["Follow-Up Chat"]
+    end
+```
+
+---
+
+## Agent Loop #1: Static Self-Repair (`LangGraph StateGraph`)
+
+Implemented in `repoweave/transposition/pipeline.py`, `scaffolder.py`, and `verifier.py`.
+
+Rather than trusting the first code generation blindly, RepoWeave runs a **compiled LangGraph `StateGraph`** with a conditional retry loop:
+
+```mermaid
+flowchart TD
+    START([VerticalSlice + target_repo_path]) --> PT["profile_target_node\n(Phase 7A)"]
+    PT --> IR["extract_ir_node\n(Phase 7B)"]
+    IR --> PL["plan_adaptation_node\n(Phase 7B)"]
+    PL --> SC["scaffold_node\n(Phase 7C)"]
+    SC --> V["verify_scaffold_node\n(Phase 7D — Static Checks)"]
+    V --> D{"audit_passed OR\nretry_count >= 3?"}
+    D -- "No (repair)" --> SC
+    D -- "Yes" --> END([TranspositionResult])
+```
+
+### What Makes This Loop Smart
+- **Zero-risk tool feedback:** `ScaffoldVerifier` runs **static checks only** — `ast.parse()`, `compile()`, and external import verification against `target_manifest.declared_dependencies` + `plan.new_dependencies` (with alias mapping like `yaml ↔ PyYAML` and `dotenv ↔ python-dotenv`). It never executes untrusted generated code against your live environment.
+- **Selective repair mode:** When a retry fires, **already-passing files are kept untouched**. Only the specific files that failed receive their exact `SyntaxError` line/message or unverified import list and get regenerated — saving tokens, time, and preventing regressions.
+- **Bounded termination:** Capped at `MAX_REPAIR_RETRIES = 3` (1 initial pass + up to 3 repair iterations) so it can never loop infinitely.
+
+---
+
+## Agent Loop #2: Read-Only Chat Tools
+
+Implemented in `repoweave/services/chat_tools.py` and `repoweave/inference/llm_client.py`.
+
+During follow-up chat, the LLM decides **when** it needs more detail from your saved artifacts or extracted code:
+
+```mermaid
+sequenceDiagram
+    participant U as Developer
+    participant L as LLMClient (max_rounds=3)
+    participant T1 as read_artifact
+    participant T2 as search_codebase
+    participant D as Disk / Active Slice
+
+    U->>L: "How does with_retry handle backoff?"
+    L->>T2: search_codebase("backoff")
+    T2->>D: Substring match over active VerticalSlice symbols
+    T2-->>L: Compact top-8 symbol hits (capped at 3,000 chars)
+    L->>T1: read_artifact("blueprint", query="backoff")
+    T1->>D: Read matching lines from blueprint.md (+2 context lines)
+    T1-->>L: Focused snippet (capped at 3,000 chars)
+    L-->>U: Grounded, concise explanation
+```
+
+### Built-In Guardrails
+- **Strictly read-only & session-scoped:** Both tools are created inside `build_chat_tools(conversation_id, ...)`, closing over the active session. The LLM cannot pass another `conversation_id`, run shell commands, or write files.
+- **Never exposes raw `slice.json`:** `read_artifact` only allows Markdown artifacts (`blueprint`, `adaptation_plan`, `transposition`).
+- **Token-budget safe:** Outputs cap at `3,000` characters (`MAX_TOOL_CHARS`), and searches cap at `8` hits (`MAX_SEARCH_HITS`).
+- **Small-model friendly:** Capped at `max_rounds = 3`, catches unknown tool names or errors as `ToolMessage` feedback, and falls back gracefully to plain `generate()` if a model/provider doesn't support `bind_tools`.
+
+---
+
+## Structured Outputs Over Fragile String Parsing
+
+Every AI decision inside the pipeline uses **Pydantic v2 structured outputs** via `LLMClient.invoke_structured(..., schema, max_retries=1)`:
+
+- `CompactionSummary` — structured operational ledger
+- `ExtractedMemoryPackage` — durable user & project facts
+- `TargetRepositoryProfile` — inferred backend architecture & roles
+- `FrameworkAgnosticIR` — contracts, state machines, and pure algorithms
+- `AdaptationPlan` — typed `REUSE` / `EXTEND` / `ADAPT` / `CREATE` mappings
+- `_GeneratedModuleOutput` / `_GeneratedExtendOutput` — separates full Python files from `SEARCH / REPLACE` blocks so small 7B models never mix formats
+
+If validation fails, `LLMClient` feeds the exact Pydantic validation error + JSON schema back for one bounded retry.
+
+---
+
+## Multi-Provider Abstraction
+
+All LLM calls pass through a single unified client (`repoweave/inference/llm_client.py` + `factory.py`) supporting:
+
+| Provider | Default Model | Local / Cloud | API Key Required? |
+| :--- | :--- | :---: | :---: |
+| **`ollama`** | `qwen2.5:7b` | Local | No |
+| **`openai`** | `gpt-4o-mini` | Cloud | Yes |
+| **`gemini`** | `gemini-2.0-flash` | Cloud | Yes |
+| **`groq`** | `llama-3.3-70b-versatile` | Cloud | Yes |
+
+Switching providers with `/provider` validates the new model **first** (with automatic rollback on failure), rebuilds the client across chat, compaction, and memory extraction, and persists keys atomically to `~/.repoweave/config.json` with **`0o600`** owner-only permissions.
+
+<Card title="Next: AST Parsing & Verification" icon="code" href="/ast-parsing">
+  Learn how RepoWeave uses deterministic Python AST analysis to slice features and catch AI hallucinations.
+</Card>

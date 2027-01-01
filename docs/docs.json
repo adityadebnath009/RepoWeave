@@ -1,0 +1,54 @@
+{
+  "$schema": "https://mintlify.com/docs.json",
+  "theme": "mint",
+  "name": "RepoWeave",
+  "colors": {
+    "primary": "#D86744",
+    "light": "#E88B6A",
+    "dark": "#9E442A"
+  },
+  "favicon": "https://raw.githubusercontent.com/adityadebnath009/RepoWeave/main/assets/repoweave-logo.jpg",
+  "logo": {
+    "light": "https://raw.githubusercontent.com/adityadebnath009/RepoWeave/main/assets/repoweave-logo.jpg",
+    "dark": "https://raw.githubusercontent.com/adityadebnath009/RepoWeave/main/assets/repoweave-logo.jpg"
+  },
+  "navbar": {
+    "links": [
+      {
+        "label": "GitHub",
+        "href": "https://github.com/adityadebnath009/RepoWeave"
+      }
+    ]
+  },
+  "navigation": {
+    "groups": [
+      {
+        "group": "Overview",
+        "pages": [
+          "introduction",
+          "quickstart",
+          "commands"
+        ]
+      },
+      {
+        "group": "Core Engineering",
+        "pages": [
+          "context-engineering",
+          "agentic-architecture",
+          "ast-parsing"
+        ]
+      },
+      {
+        "group": "About",
+        "pages": [
+          "engineering-and-skills"
+        ]
+      }
+    ]
+  },
+  "footer": {
+    "socials": {
+      "github": "https://github.com/adityadebnath009/RepoWeave"
+    }
+  }
+}

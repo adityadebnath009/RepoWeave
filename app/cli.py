@@ -12,6 +12,7 @@ Install Rich for full terminal UI (colors, markdown, spinners, mascot):
 from __future__ import annotations
 
 import argparse
+import getpass
 import logging
 import sys
 import uuid
@@ -26,11 +27,22 @@ except ImportError:
     READLINE_AVAILABLE = False
 
 from app.config import settings
+from app.inference.factory import LLMError
 from app.inference.llm_client import LLMClient
 from app.repositories.in_memory import InMemoryConversationRepository
 from app.schemas.chat import ChatRequest
 from app.services.artifact_store import ArtifactStore
 from app.services.conversation_service import ConversationService
+from app.services.provider_config import (
+    DEFAULT_CONFIG_PATH,
+    PROVIDERS,
+    apply_provider_settings,
+    format_provider_status,
+    hot_swap_service_clients,
+    load_provider_config,
+    reset_provider_config,
+    save_provider_config,
+)
 
 try:
     from rich import box
@@ -56,6 +68,7 @@ HELP_ROWS: list[tuple[str, str]] = [
     ("/deconstruct <repo|url> <query>", "Extract slice & blueprint (local or GitHub URL)"),
     ("/transpose <target_repo>", "Plan, synthesize, verify & repair (LangGraph)"),
     ("/export <output_dir>", "Save CREATE/ADAPT files + APPLY_GUIDE.md"),
+    ("/provider [name] [model]", "Inspect or switch LLM provider & API key"),
     ("/artifacts", "Show saved .md / .json session artifacts"),
     ("/compact", "Compress older conversation turns"),
     ("/help", "Show this command list"),
@@ -66,6 +79,7 @@ SLASH_COMMANDS: tuple[str, ...] = (
     "/deconstruct",
     "/transpose",
     "/export",
+    "/provider",
     "/artifacts",
     "/compact",
     "/help",
@@ -74,10 +88,11 @@ SLASH_COMMANDS: tuple[str, ...] = (
 )
 
 PATH_COMMANDS: tuple[str, ...] = ("/deconstruct", "/transpose", "/export")
+PROVIDER_ARG_OPTIONS: tuple[str, ...] = (*PROVIDERS.keys(), "reset")
 
 
 def _complete_candidates(text: str, line_buffer: str, begidx: int) -> list[str]:
-    """Returns Tab-completion candidates for slash commands and local paths."""
+    """Returns Tab-completion candidates for slash commands, providers, and local paths."""
     stripped_before = line_buffer[:begidx].lstrip()
 
     # First token: autocomplete slash commands
@@ -86,9 +101,15 @@ def _complete_candidates(text: str, line_buffer: str, begidx: int) -> list[str]:
         # Add trailing space for unambiguous command with arguments
         return [f"{m} " if m in PATH_COMMANDS and len(matches) == 1 else m for m in matches]
 
+    before_tokens = stripped_before.split()
+    first_word = before_tokens[0].lower()
+
+    # Provider argument after /provider
+    if first_word == "/provider" and len(before_tokens) == 1:
+        return [opt for opt in PROVIDER_ARG_OPTIONS if opt.startswith(text.lower())]
+
     # Path argument after /deconstruct, /transpose, or /export
-    first_word = stripped_before.split()[0].lower()
-    if first_word in PATH_COMMANDS and len(stripped_before.split()) == 1:
+    if first_word in PATH_COMMANDS and len(before_tokens) == 1:
         expanded = Path(text).expanduser()
         if text.endswith("/"):
             search_dir, prefix = expanded, ""
@@ -363,12 +384,88 @@ def build_default_service(artifact_store: ArtifactStore | None = None) -> Conver
     )
 
 
+def _handle_provider_command(
+    text: str,
+    service: ConversationService,
+    secret_input_fn: Callable[[str], str],
+    config_path: Path = DEFAULT_CONFIG_PATH,
+) -> str:
+    """
+    Handles /provider entirely inside the CLI layer so secrets never enter
+    chat history, compaction summaries, or memory extraction.
+    """
+    parts = text.split()
+    if len(parts) == 1:
+        return format_provider_status(settings)
+
+    if len(parts) == 2 and parts[1].lower() == "reset":
+        removed = reset_provider_config(config_path)
+        if removed:
+            return f"Cleared saved provider config ({_short_path(config_path)}). Restart to use .env defaults."
+        return "No saved provider config to clear."
+
+    if len(parts) > 3:
+        return (
+            "Rejected: do NOT pass API keys inline in `/provider`.\n"
+            "Use `/provider <name> [model]` and enter your key at the hidden prompt.\n"
+            "If you pasted a real key, consider rotating it."
+        )
+
+    provider = parts[1].strip().lower()
+    model_arg = parts[2].strip() if len(parts) == 3 else None
+    spec = PROVIDERS.get(provider)
+    if spec is None:
+        valid = ", ".join(PROVIDERS)
+        return f"Unsupported provider '{provider}'. Valid providers: {valid}"
+
+    saved = load_provider_config(config_path)
+    saved_keys = dict(saved.get("keys", {})) if isinstance(saved.get("keys"), dict) else {}
+
+    api_key: str | None = None
+    if spec.requires_key and spec.key_attr:
+        has_existing = bool(getattr(settings, spec.key_attr, None) or saved_keys.get(provider))
+        prompt = (
+            f"API key for {provider} (hidden, press Enter to reuse saved key): "
+            if has_existing
+            else f"API key for {provider} (hidden): "
+        )
+        entered = secret_input_fn(prompt).strip()
+        if entered:
+            api_key = entered
+        elif not getattr(settings, spec.key_attr, None) and saved_keys.get(provider):
+            api_key = str(saved_keys[provider])
+
+    try:
+        apply_provider_settings(
+            settings,
+            provider=provider,
+            model_name=model_arg,
+            api_key=api_key,
+        )
+        hot_swap_service_clients(service, settings)
+    except (ValueError, LLMError) as exc:
+        return f"Failed to switch provider: {exc}"
+
+    # Preserve other providers' saved keys when switching (e.g. openai -> ollama -> openai)
+    if api_key and spec.requires_key:
+        saved_keys[provider] = api_key
+    new_config: dict[str, object] = {
+        "provider": settings.llm_provider,
+        "model": settings.model_name,
+        "keys": saved_keys,
+    }
+    save_provider_config(new_config, config_path=config_path)
+    return f"Connected: {settings.llm_provider} / {settings.model_name} (saved to {_short_path(config_path)})"
+
+
 def run_repl(
     service: ConversationService,
     conversation_id: str,
     user_id: str = "default_user",
     input_fn: Callable[[str], str] | None = None,
     output_fn: Callable[[str], None] | None = None,
+    secret_input_fn: Callable[[str], str] = getpass.getpass,
+    config_path: Path = DEFAULT_CONFIG_PATH,
 ) -> None:
     """Runs the interactive Claude-Code-style terminal chat loop."""
     use_rich = RICH_AVAILABLE and input_fn is None and output_fn is None
@@ -413,6 +510,19 @@ def run_repl(
                 _render_rich_help(console)
             else:
                 emit(HELP_TEXT)
+            continue
+
+        if lower == "/provider" or lower.startswith("/provider "):
+            msg = _handle_provider_command(
+                text=text,
+                service=service,
+                secret_input_fn=secret_input_fn,
+                config_path=config_path,
+            )
+            if use_rich and console is not None:
+                console.print(f"\n{msg}\n")
+            else:
+                emit(msg)
             continue
 
         if lower == "/artifacts":
@@ -475,6 +585,21 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     conv_id = args.conversation_id or f"rw-{uuid.uuid4().hex[:8]}"
+    saved = load_provider_config()
+    if saved.get("provider"):
+        saved_provider = str(saved["provider"])
+        saved_keys = saved.get("keys", {}) if isinstance(saved.get("keys"), dict) else {}
+        saved_key = saved_keys.get(saved_provider)
+        try:
+            apply_provider_settings(
+                settings,
+                provider=saved_provider,
+                model_name=str(saved["model"]) if saved.get("model") else None,
+                api_key=str(saved_key) if saved_key else None,
+            )
+        except (ValueError, LLMError) as exc:
+            print(f"[warning] Ignoring saved provider config: {exc}", file=sys.stderr)
+
     store = ArtifactStore(args.artifacts_dir) if args.artifacts_dir else ArtifactStore()
     service = build_default_service(artifact_store=store)
     _configure_cli_logging(verbose=args.verbose)

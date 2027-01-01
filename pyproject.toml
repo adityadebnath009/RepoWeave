@@ -8,9 +8,32 @@ version = "1.0.0"
 description = "Local-first terminal feature reverse-engineering and transposition engine for Python backends."
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = [
-    "rich>=13.7",
+authors = [
+    { name = "adityadebnath009" },
 ]
+dependencies = [
+    "httpx>=0.28",
+    "langchain-core>=1.0",
+    "langchain-ollama>=1.0",
+    "langgraph>=1.0",
+    "pydantic>=2.0",
+    "pydantic-settings>=2.0",
+    "python-dotenv>=1.0",
+    "rich>=13.7",
+    "sqlalchemy>=2.0",
+    "tiktoken>=0.7",
+]
+
+[project.optional-dependencies]
+openai = ["langchain-openai"]
+gemini = ["langchain-google-genai"]
+groq = ["langchain-groq"]
+postgres = ["psycopg[binary]>=3.0", "alembic>=1.13"]
+all = ["repoweave[openai,gemini,groq,postgres]"]
+
+[project.urls]
+Homepage = "https://github.com/adityadebnath009/RepoWeave"
+Repository = "https://github.com/adityadebnath009/RepoWeave"
 
 [project.scripts]
 repoweave = "app.cli:main"

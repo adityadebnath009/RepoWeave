@@ -124,9 +124,11 @@ pip install -r requirements.txt
 pip install rich
 ```
 
-*(Optional)* Install as a console command:
+*(Optional)* Install as a standalone console command (or with cloud provider extras):
 ```bash
 pip install -e .
+# With optional cloud / Postgres extras:
+# pip install -e ".[openai]"   # or gemini | groq | postgres | all
 repoweave
 ```
 
@@ -164,6 +166,7 @@ Press **`Tab`** to autocomplete slash commands and local folder paths.
 | `/deconstruct <repo\|url> <query>` | Extract vertical slice, Mermaid blueprint, `blueprint.md`, and `slice.json` (local path or public GitHub URL) |
 | `/transpose <target_repo>` | Run Phase 7A–7D LangGraph pipeline (plan, synthesize, verify & repair) and preview results |
 | `/export <output_dir>` | Write `CREATE`/`ADAPT` modules, generated smoke test, and `APPLY_GUIDE.md` to an isolated folder |
+| `/provider [name] [model]` | Inspect or switch LLM provider (`ollama`, `openai`, `gemini`, `groq`) with hidden API key prompt |
 | `/artifacts` | List all saved `.md` / `.json` artifacts for the current session |
 | `/compact` | Manually compress older conversation turns into a versioned summary |
 | `/help` | Show available commands |
@@ -174,6 +177,7 @@ Press **`Tab`** to autocomplete slash commands and local folder paths.
 - **Read-only source & target repos:** RepoWeave never modifies your reference or target codebase.
 - **Guided edits only:** `EXTEND` changes are displayed as copy-ready proposed `SEARCH / REPLACE` blocks for human review.
 - **Export isolation:** `/export` refuses to write inside `target_repo` and blocks path-traversal entries.
+- **Safe provider switching:** `/provider` prompts for API keys via hidden `getpass` input, rejects inline keys, never logs secrets, and writes `~/.repoweave/config.json` atomically with `0o600` owner-only permissions.
 - **Clean terminal UI:** Structured JSON logs route to `~/.repoweave/logs/repoweave.log` by default so the Rich spinner stays spotless.
 
 ---
@@ -183,11 +187,11 @@ Press **`Tab`** to autocomplete slash commands and local folder paths.
 All core pipelines, slicing, verification, LangGraph self-repair, artifact storage, read-only tools, exporter safety, and CLI flows have offline tests (mocked LLM — no network or GPU required):
 
 ```bash
-# Run the v1 GitHub ingestion, transposition, artifact, tool, exporter & CLI suite (44 tests)
-python -m pytest app/test/test_github_source.py app/test/test_scaffolder.py app/test/test_exporter.py app/test/test_cli_e2e.py -v
+# Run the v1 provider, GitHub ingestion, transposition, artifact, tool, exporter & CLI suite (49 tests)
+python -m pytest app/test/test_provider_config.py app/test/test_github_source.py app/test/test_scaffolder.py app/test/test_exporter.py app/test/test_cli_e2e.py -v
 ```
 
-*(Repo-wide suite also includes AST slicing, call-graph, blueprint, target indexing/validation, IR extraction, adaptation planning, and real-repo fixture tests — with **733+** offline tests passing in addition to the 44 new v1 tests.)*
+*(Repo-wide suite also includes AST slicing, call-graph, blueprint, target indexing/validation, IR extraction, adaptation planning, and real-repo fixture tests — with **733+** offline tests passing in addition to the 49 new v1 tests.)*
 
 ---
 
@@ -195,7 +199,6 @@ python -m pytest app/test/test_github_source.py app/test/test_scaffolder.py app/
 
 Intentionally scoped out of v1 to keep the release clean, reliable, and safe:
 
-- Interactive `/provider` command with hidden `getpass` API key setup and `0o600` local config (`~/.repoweave/config.json`).
 - Automated in-place `SEARCH / REPLACE` file patching, isolated Git branch creation, and atomic `/undo`.
 - Scratch Git worktree execution for running generated `pytest` smoke tests and target regression suites.
 - Advanced context engineering (dynamic/elastic memory budgeting, hierarchical chapter-tree summaries, temporal memory decay).
